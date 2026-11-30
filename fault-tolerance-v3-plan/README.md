@@ -13,7 +13,7 @@
 | RVV 实现 | [03-rvv-implementation.md](03-rvv-implementation.md) | RVV 冗余比较 + 重放纠错的功能级实现和 RTL 注错验证 | ✅ 完成（M1-M5） |
 | VME 方案 | [04-vme-ft-design.md](04-vme-ft-design.md) | VME 容错的方案讨论、调研、决策记录、交给 05 的输入 | ✅ 完成（R2，2026-11-26） |
 | VME 实现 | [05-vme-implementation.md](05-vme-implementation.md) | VME 容错的功能级实现和 RTL 注错验证 | ✅ 已结项。M1～M5 与 M7 已签收（`58325904`），M6 写入校验与重写延后 |
-| 06 | [06-fi-plan.md](06-fi-plan.md) | 软件可见 FT 失败原因（ft_cause）、综合适配、门级注错 | 🔧 实施中（M0 完成 `8fee255a`） |
+| 06 | [06-fi-plan.md](06-fi-plan.md) | 软件可见 FT 失败原因（ft_cause）、综合适配、门级注错 | 🔧 实施中（M1R 完成 `cc975023`，M1 验收被其取代；M2 待完整综合） |
 
 ## 文档更新规则
 

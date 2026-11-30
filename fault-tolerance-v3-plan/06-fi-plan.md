@@ -14,15 +14,17 @@
 | M0 | 2026-11-30 | M0 实施记录 |
 | M1 | 2026-11-30 | M1 实施记录 |
 | P3 | 2026-11-30 | M2/M3 按用户决定改为 ffgnp0p88v0c 单角、1 GHz 约束，时序只作参考，不作通过条件；DC 由用户在独立终端执行 |
+| P4 | 2026-11-30 | 用户决定：不可纠正错误只做主机上报，删除 FT 专用 trap 注入与相关仲裁/哨兵/tag 副本；M3 的 tag 副本验收改为新网表上的功能验收 |
 
 ## 里程碑概览
 
 | 里程碑 | 简述 | 前置 | 状态 |
 |---|---|---|---|
 | M0 | 05 RTL 收尾：VCS 修复 + 生产回归 | — | ✅ `8fee255a` |
-| M1 | `ft_cause` 软件接口 + 验收 | M0 | ✅ `4a4f1c8f` |
-| M2 | 综合与本地工艺适配 | M1 | 🔧 待综合（`26f3e8dd`） |
-| M3 | 网表冻结：时序检查 + tag 副本独立性 | M2 | |
+| M1 | `ft_cause` 软件接口 + 验收 | M0 | ✅ `4a4f1c8f`（接口沿用，验收由 M1R 取代） |
+| M1R | 不可纠正错误只上报：删除 FT trap 注入路径 | M1 | ✅ `cc975023` |
+| M2 | 综合与本地工艺适配 | M1R | 🔧 待综合（输入改为 `cc975023`，ELAB 预检通过） |
+| M3 | 网表冻结：时序检查 + RS 奇偶功能验收 | M2 | |
 | M4 | 注错框架试点（VME INT8 matmul） | M3 | |
 | M5 | 正式注错实验 | M4 | |
 
@@ -94,6 +96,8 @@
 ---
 
 ## M1 · `ft_cause` 软件接口
+
+> 接口（状态字 `[3:2]`、原因码、首因保持、复位清零）沿用；本节「通过条件」的 1～7 项验收已由 M1R 取代：硬件语义改为只上报、不再向标量核注入 trap，相关用例已按新语义重写。
 
 **要回答的问题：** 主机能否通过总线读到正确的 FT 失败原因码？
 
@@ -205,6 +209,73 @@
 
 ---
 
+## M1R · 不可纠正错误只做主机上报
+
+**要回答的问题：** 去掉 FT 专用的指令异常注入后，不可纠正错误还能不能被主机可靠读到，普通 trap 与容错机制是否照旧？
+
+**背景：** M1 把 RVV/VME 的 FT 失败做成 LOAD/STORE 哨兵指令，经 `rvv_core_ft_trap_arb` 与前端 trap 合并后送进标量核，靠 trap 的 flush 结束 FT 工作。按 P4 的决定，本轮改为「上报即完成职责」：不要求核停机、handler 执行完、内存无副作用或下一任务正确；同时把这条注入路径及其消费者全部清掉。
+
+### 硬件语义
+
+1. 比较通过或重放成功沿用既有机制，程序继续；成功重放本身不置原因码。
+2. RVV 重试耗尽 → `01`，VME 重试耗尽 → `10`，VME RS 负载奇偶错误 → `11`；主机读状态字 `+0x8` 的 `[3:2]`。`00` 表示本次核复位以来没有确认过不可纠正的 FT 错误。
+3. `ft_cause` 记录首次有效失败，后来的错误不覆盖；两源同拍有效时 RVV 优先。
+4. 正常 flush 取消尚未成立的工作；已经确认并锁存的原因跨普通 flush 保持，只有核复位清零。
+5. FT 事件不再注入标量核：`trap_valid_o` / `trap_data_o` 恢复为 f385a31b 的前端直连，官方异常处理与 flush 对 FT 在途工作的清理不变。
+6. 保留「比较失败不放行」和「RS 奇偶错阻止坏表项发射」。耗尽之后不再重试，也不再上报第二次。
+
+### 实现
+
+| 层 | 改动 |
+|---|---|
+| `RvvCore.sv` | 删除 `rvv_core_ft_trap_arb`（trap 合并、VME pending/sent、LOAD/STORE 哨兵）与 `RVVCORE_FT_TRAP_MERGE`；新增 `rvv_core_ft_cause`：两路单拍事件 → 原因码，锁存首个非零，只有复位清零。前端 trap 直连输出。`[VME_FT_L1_TRAP]` 行保留但只表示真正的前端 trap；新增 `[VME_FT_ERR]` 行，每个确认的错误一行 |
+| `rvv_backend.sv` | `ft_trap_valid_o/ft_trap_data_o` → `ft_err_valid_o`；VME 侧 `vme_ft_trap_valid_o/rob_tag_o/rspar_o` → `vme_ft_err_valid_o/vme_ft_err_rspar_o`；RS 的 `datain_tag`/`par_tag` 连线删除 |
+| `rvv_backend_ft.sv` | 删除 LOAD 哨兵、`trap_data` 的 tag/PC 打包和 `trap_sent`；耗尽时只发一拍 `err_valid_o` 并放弃该表项（不重放、不重报）；`tag` 数组下移到仿真侧 |
+| `zvt_ft.sv` | `ft_trap_o/ft_trap_tag_o/ft_trap_rspar_o` → `ft_err_o/ft_err_rspar_o`；`FT_TRAP` 改名 `FT_FAILED`；删除无读者的 `pass_tag_o` 与 `rs_par_tag_i`；`s_tag` 只在仿真侧保留（`ifndef SYNTHESIS`） |
+| `zvt_ft_rs.sv` | 删除 `tag_mem` / `datain_tag` / `par_tag` 与 `TW` 参数、`inj_tmask` 注错钩子；负载 `rob_tag` 保留，仍由负载奇偶覆盖 |
+| `zvt.sv` | 相应端口与连线；RSPAR trace 的 `trap_req=` 改为 `err_req=`，`tag_copy=` 删除 |
+| Chisel | 无改动：`ft_cause` 端口与状态字位段沿用 M1 |
+
+### 为什么耗尽分支要改
+
+`zvt_ft` 原来在 `FT_TRAP` 里等 flush 才退出；现在没有 trap，也就没有 flush，工作会永远停在那里（这正是「不保证核停机」的含义）。`rvv_backend_ft` 原来用 `trap_sent` 抑制后续 trap、靠 flush 清除。若照旧进入「重放」分支，`retry` 会在 `RW` 位宽内回绕并无限重放；现在耗尽即放弃表项（`vld` 保留、`pend=0`），不会再有结果或比较，也不会重报。
+
+### 测试映射（旧 → 新）
+
+| 旧 | 新 | 覆盖变化 |
+|---|---|---|
+| `rvv_core_ft_trap_arb_test`：3 个 testcase，每拍检查 trap 优先级、VME 延后上报、每 flush 一次、哨兵与 tag | `rvv_core_ft_cause_test`：2 个 testcase，每拍检查原因码 | trap 合并、pending/sent、哨兵、tag 的检查随机制删除；保留并加强原因码映射（1/2/3）、同拍 RVV 优先、首因保持、仅复位清零、单拍延迟 |
+| full-core bench 从 `[VME_FT_L1_TRAP]` 的 `source/cause` 取 FT 原因 | 从 `[VME_FT_ERR]` 取 | L1 trap 行只表示真正的前端 trap（`source=frontend cause=0`） |
+| `vme_ft_inj_trap`：trap → L1 → handler → flush | 同一注入：只上报 cause=2，无 trap、无 flush，insn0 不 pass、不 retire | 「耗尽后不再发第 4 次尝试」不变 |
+| `vme_ft_inj_trap_fe`：前端 trap 先到 L1，VME trap 随后 | 前端 trap 照常出现在 trap 输出（cause=0），但核按序取不到它（更老的 VME 指令永不退休），因此没有 flush；VME 耗尽上报 cause=2 | 按新语义重写；这是「核不一定会停机」的直接证据 |
+| `vme_ft_inj_two_traps`：两源都到 L1 | 两源各发一次 `[VME_FT_ERR]`，主机保持先到的原因 | |
+| rspar 定向用例：trap 带原 tag、随后 flush | 上报 cause=3、无 flush；报告不再带 tag，归属由 trace 与「坏表项从未发射/提交/退休」检查 | `rspar_unit_tag_test` 删掉「只翻 tag 副本」一例（副本已不存在） |
+| `zvt_ft_rspar_unit`、`zvt_ft_unit_*`、`zvt_precise_completion` | 保留，改用 `ft_err_o` | `flush_in_drain` 新增断言：flush 取消的工作不上报 |
+
+### 结果
+
+- **Verilator**：76 个目标全部通过（清单 `targets_verilator.txt`）。第一次全量是 75/76，失败的是 `zvt_ft_rspar_unit`——它的两个 testcase 仍在读已删除的 trace 字段 `trap_req` / `tag_copy`，属测试残留，不是 RTL 缺陷；改测试后该目标通过，随后重跑全量清单通过。
+- **VCS**：`vme_test_vcs`、`vme_test_ft_prod_vcs` 均通过，各 4 个 shard（同一 21 用例集合，通过 6/5/5/5）。
+- **负对照**（正例日志归档后跑，用 `git checkout` 恢复）：
+  - `ft_cause_q <= cause`（后者覆盖前者）→ `rvv_core_ft_cause_test` FAILED，`ft_cause 0 != expected 3`；
+  - 同拍让 VME 优先 → FAILED，`ft_cause 2 != expected 1`。
+- **ELAB_ONLY=1 预检**（最终提交 `cc975023`，base 与 ftprod 各约 6 分钟）：两套都 exit 0、无 unresolved，各绑定 5 个 `TS1N12FFCLLULVTA512X128M2SWBSHO` 和 2 个 `CKLNQD10BWP6T16P96CPD`。完整综合没有运行。
+- **证据**：`test-data/06-cc975023/`（`INDEX.txt`、两次 Verilator 日志、VCS 日志、76+2 个 testlog、`elab/`），不入库。
+
+### 软件接口
+
+`ft_cause` 非零表示本次任务出现了不可纠正的 FT 错误，软件**应将本次输出视为无效**。上报不保证核已经停机，也不撤销此前或在途的内存写入。是否复位、重跑以及如何处理输出缓冲区，由上层软件决定。
+
+### 遗留
+
+- 「已确认的原因跨 flush 保持」在实现上是结构性的：锁存器只有复位输入，没有 flush 项；核在原因置位后不会退休失败指令，也就不会再产生 flush，所以没有单独的端到端用例。模块级用例覆盖了「只有复位清零」和「单拍事件、首因保持」。
+- 本机仍无 `lz4.h`（`lz4-devel` 未装），`coralnpu_core_axi_csr_tests` 继续不跑。
+- `hdl/verilog/rvv/design/Zvt/zvt_ft_rs_tb.sv` 不在任何 Bazel 目标里，只随源码更新，本轮没有运行它。
+- 本机没有 linter（同 M0/M1）。
+- Highmem 顶层本轮重新构建通过，但仍未做主机读验证（06 不做 Highmem 门级）。
+
+---
+
 ## M2 · 综合与本地 TSMC12 工艺适配
 
 **要回答的问题：** 生产 FT RTL 能否在本地 TSMC12 库下综合，时序满足 1 GHz，网表可供后续仿真？
@@ -290,30 +361,29 @@
 | DC 流程 | [synthesis/vme_core_mini/tsmc12_local/](../coralnpu/synthesis/vme_core_mini/tsmc12_local/README.md)：`run_dc.sh base\|ftprod`。两套配置用同一个 `VmeCoreMiniAxi.sv`、同一工艺、同一约束，只有 define 不同。不预加 dont_touch，也不关寄存器合并；`compile_ultra -no_autoungroup`。输出 netlist、ddc、svf、sdc、sdf、面积/时序/功耗/QoR、层次表、FI 候选管脚表（沿用旧工程 `export_fi.tcl`）。`run_info.txt` 记录提交号、RTL 与网表的 SHA256 |
 | 预检（`ELAB_ONLY=1`） | base、ftprod 都 analyze/elaborate/link 通过，各约 6 分钟，无 unresolved。各绑定 5 个 `TS1N12FFCLLULVTA512X128M2SWBSHO`、2 个 `CKLNQD10BWP6T16P96CPD`；ftprod 中 `u_zvt_rs`、`vme/u_zvt_ft`、`u_ft` 都是独立层次 |
 
-**待执行**：用户在独立终端运行两套完整综合（每套约 6 小时）。完成后补面积、WNS 和关键路径，再在网表上跑轻量读写套件。
+**待执行**：用户在独立终端运行两套完整综合（每套约 6 小时）。M1R（`cc975023`）改动了 FT 的 trap 路径与 RS 存储，综合输入已变；该提交上 base、ftprod 的 `ELAB_ONLY=1` 预检均通过（见 M1R 结果）。完成后补面积、WNS 和关键路径，再在网表上跑轻量读写套件。
 ---
 
-## M3 · 网表冻结：时序检查 + tag 副本独立性
+## M3 · 网表冻结：时序检查 + RS 奇偶功能验收
 
-**要回答的问题：** 生产 FT 网表的关键路径时序满足约束吗？05 §12.8 留下的 tag 副本独立性在网表上成立吗？
+**要回答的问题：** 生产 FT 网表的关键路径时序满足约束吗？05 §12.8 关心的 RS 奇偶发射路径在网表上成立吗？
 
-**要核查的项（来自 05 §12.8）：**
+**要核查的项：**
 1. `ft_pass` 组合路径（比较 → 完整性 → 换头/提交使能/RS 释放）时序；
 2. RS 奇偶检查的发射路径时序；
-3. 正常综合后的生产网表中，`zvt_ft_rs` 的 tag 副本（`tag_mem`）和负载里的 `rob_tag` 是否保留为独立存储（DC 未合并）；
-4. 负载 tag 单比特翻转后，L1 仍报原 tag（网表上的定向注错，VCS force/deposit）。
-
-**若存储被合并：** 只对被合并的寄存器做局部保护（如 `set_dont_touch` / `set_register_merging false` 限定到该寄存器），重综合后重新检查 1～4。
+3. RS 负载里的 `rob_tag` 属于负载本身，仍由负载奇偶覆盖（供旧 trap 报原 tag 的 `tag_mem` 副本已随 M1R 删除，不再有独立存储可查）；
+4. 网表上的定向注错（VCS force/deposit）：翻转 RS 负载的 tag 位后，奇偶检查阻断坏表项发射，主机读到 `11`。
 
 **若时序不满足：** 记录 WNS 和关键路径。如需改变架构或吞吐（如 04 §6.5 的出口比较、插气泡，或 RS 内逐组预计算）才能过时序，带报告回来讨论，不自行改 RTL。
 
-**交付物：** 冻结网表标识（文件名 + SHA256），时序 / 面积 / 功耗报告摘要，tag 副本独立性核查记录。
+**交付物：** 冻结网表标识（文件名 + SHA256），时序 / 面积 / 功耗报告摘要，RS 奇偶功能注错的原始日志。
 
 **通过条件：**
 - 1 GHz、实际 PVT 下 WNS ≥ 0，或已按上条带报告讨论并有结论；
 - 网表仿真（同 M2 轻量套件）在生产 FT 网表上通过；
-- tag 副本独立性在网表中确认；
-- 负载 tag 翻转定向用例通过：L1 `trap_valid_o` 拉高，`rob_tag` 报原值。
+- 负载 tag 位翻转的定向用例：坏表项不发射、不提交、不退休，主机读到 `ft_cause=3`。
+
+第 4 项（负载 tag 位翻转 → 主机读到 11）是后续门级验收，本轮只是定义，**没有通过**。
 
 冻结后，RTL 不再为注错数据修改；只有签收阶段发现的结构性问题才重开。
 
