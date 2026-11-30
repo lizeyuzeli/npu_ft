@@ -12,13 +12,15 @@
 | P1 | 2026-11-29 | 初版计划 |
 | P2 | 2026-11-30 | 实施前勘误：M1 接通 `CoreAxi` 主机 CSR，原因码随仲裁事件延后、首次非零保持到核复位，验收改为主机 MMIO 并单列模块级仲裁检查，RVV 耗尽改用 `rvv_arithmetic_ft_trap_cocotb_test`；M2/M3 脚本放内仓、新增独立本地工艺宏、SRAM 单元重新核对、先正常综合再查 tag 存储；M4 不再要求试点凑齐结果类别；M5 抽样与结果分类细化 |
 | M0 | 2026-11-30 | M0 实施记录 |
+| M1 | 2026-11-30 | M1 实施记录 |
+| P3 | 2026-11-30 | M2/M3 按用户决定改为 ffgnp0p88v0c 单角、1 GHz 约束，时序只作参考，不作通过条件；DC 由用户在独立终端执行 |
 
 ## 里程碑概览
 
 | 里程碑 | 简述 | 前置 | 状态 |
 |---|---|---|---|
 | M0 | 05 RTL 收尾：VCS 修复 + 生产回归 | — | ✅ `8fee255a` |
-| M1 | `ft_cause` 软件接口 + 验收 | M0 | |
+| M1 | `ft_cause` 软件接口 + 验收 | M0 | ✅ `4a4f1c8f` |
 | M2 | 综合与本地工艺适配 | M1 | |
 | M3 | 网表冻结：时序检查 + tag 副本独立性 | M2 | |
 | M4 | 注错框架试点（VME INT8 matmul） | M3 | |
@@ -146,6 +148,60 @@
 7. **仲裁延后不串原因**：在 `rvv_core_ft_trap_arb_test` 中补充检查，延后上报时原因码与被延后的事件一致。
 
 全量回归（Verilator + VCS）通过，不注错时 `ft_cause` 始终为 `2'b00`。
+
+### M1 实施记录（2026-11-30）
+
+**结论：M1 完成。** 内仓提交 `4a4f1c8f`（基于 M0 的 `8fee255a`）。7 项通过条件都有直接证据，另有两个负对照。仍有一个缺口（见下文）：VME 程序的 handler 都能执行到 ebreak，所以「VME 错误下 handler 卡住时可读」没有在 VME 上直接出现，只在 RVV 上出现。
+
+**实现**
+
+| 层 | 改动 |
+|---|---|
+| `zvt_ft.sv` | 新增 `ft_trap_rspar_o`，与 `ft_trap_o` 同拍：RS 奇偶分支置 1，重试耗尽分支置 0 |
+| `zvt.sv`、`rvv_backend.sv` | 透传为 `vmeFtTrapRspar` / `vme_ft_trap_rspar_o` |
+| `RvvCore.sv` 仲裁器 `rvv_core_ft_trap_arb` | `vme_pend_rspar` 与 `vme_pend_tag` 同拍锁存、同拍释放；`cause_o` 是本拍送出的 trap 的原因（RVV FT=1，VME=2/3，前端 trap 或无 trap=0）；`ft_cause_o` 是复位以来首个非零 `cause_o`，flush 不清，复位才清 |
+| `RvvCore.sv` | 新端口 `ft_cause_o`（无 FT 合并时恒 0）；`[VME_FT_L1_TRAP]` 日志增加 `cause=` 字段 |
+| Chisel | `RvvCoreWrapper`/`RvvCoreShim`/`RvvCoreIO` 增加 `ft_cause`；`Core` 输出 `ft_cause`（无 RVV 时为 0）；`CoreAxi` 把它接入 [CoreAxi.scala:139](../coralnpu/hdl/chisel/src/coralnpu/CoreAxi.scala#L139) 的主机 CSR；`CoreTlulCSR` 状态字改为 `Cat(io.ft_cause, io.fault, io.halted)`。只用于测试的 `CoreTlulAxiCSR` 接 0 |
+
+实现上与计划稍有不同：首个非零原因的保持放在仲裁器里，而不是 `SCore`。这样 Chisel 侧只是连线，保持语义也能在模块级测试里直接检查。仲裁器挂在 RvvCore 的复位上，也就是核复位。主机每次启动任务都会做核复位（`execute_from` 对 `+0x0` 依次写 1、写 0），这一下就把原因码清零。`statusReg` 的宽度是 `fetchAddrBits`（32 位），4 位放得下，生成的 RTL 是 `{28'h0, io_ft_cause, io_fault, io_halted}`。
+
+**验收**（全部通过主机 AXI 读 `0x30008`，`core_mini_axi.read_csr(0x8)`，不走内部探针）
+
+`vme_ft_overlap_bench.py` 在每次运行后都读一次状态字，要求 `ft_cause` 等于 trace 里第一个 `cause≠0` 的 L1 trap 的原因；没有 FT trap 时要求为 0。05 的 overlap 和注错目标（开 FT、开 RSPAR、开 RVV FT 的变体）都自动经过这项检查。
+
+| # | 通过条件 | 目标 | 主机读回 |
+|---|---|---|---|
+| 1 | 重放成功 | `vme_ft_inj_retry_ok`（失败两次，第 3 次通过） | `0x00000001`：halted=1，fault=0，ft_cause=0 |
+| 2 | RVV 重试耗尽 | `rvv_ft_cause_host_test`（新，模型、ELF 和 plusarg 与 `rvv_arithmetic_ft_trap_cocotb_test` 相同） | `0x00000004`：halted=0，fault=0，**ft_cause=1**；2000 拍后不变 |
+| 3 | VME 重试耗尽 | `vme_ft_inj_trap`、`_rvvft` | `0x0000000b`：halted=1，fault=1，ft_cause=2 |
+| 4 | VME RS 奇偶 | `vme_ft_rspar_inj_rs_par`、`rs_young_par` 等 | `0x0000000f`：ft_cause=3 |
+| 5 | 普通 trap 不误报 | `vme_ft_host_fe_trap`（新，生产配置，`ov_trap_fe` 不注错，非法 `vwaddu.vx` 在 RvvFrontEnd trap） | `0x00000003`：halted=1，fault=1，ft_cause=0；L1 日志 `source=frontend cause=0` |
+| 6a | 第二种错误不覆盖第一种 | `vme_ft_inj_two_traps_rvvft`（新程序 `ov_trap_rvv`：matmul 后接一条年轻的 `vadd.vx`；VME 和 RVV 同时持续注错） | L1 先 `rvv_ft cause=1`（1026250 ps），后 `vme_ft cause=2`（1027500 ps），主机读到 `0x00000007`：ft_cause=1 |
+| 6b | 复位清零、可再执行 | 3、4、6a、2 号目标都跑完整的「trap → 再等 2000 拍 → 核复位 → 下一任务」 | 复位期间读到 `0x00000000`；下一任务（VME：`ov_impl=0`；RVV：`vl=1`，不到第 5 次比较）`halted=1 fault=0 ft_cause=0`，RVV 那次结果正确 |
+| 6c | 前端 trap 在先，VME trap 在后 | `vme_ft_inj_trap_fe` | L1 先 `frontend cause=0`，后 `vme_ft cause=2`；主机读到 ft_cause=2 |
+| 7 | 仲裁延后不串原因（模块级） | `rvv_core_ft_trap_arb_test` 新增 `trap_arb_cause_test`；随机测试逐拍检查 `cause_o`/`ft_cause_o`，`vme_rspar` 每拍随机驱动 | 定向：RS 奇偶 VME trap 被 RVV FT 压 3 拍后以 cause=3 报出（这几拍的实时输入是 0）；前端 trap 不置位；先 3 后 2、1 时保持 3；复位清零；flush 拍的脉冲连同原因一起丢弃。随机：81 508 拍、10 次复位，cause 1/2/3 分别 6568/1301/1337 次 |
+
+**handler 卡住时可读**：在 RVV 上直接观测到。`rvv_ft_cause_host_test` 的 trap 之后（`[RVV_FT] flush` 在 295000 ps），过了 2 万拍核仍未 halt，`io_fault` 也一直是 0，这正是 03 §3.6 记录的 LSU 卡死。主机此时读到 ft_cause=1，2000 拍后不变，核复位后清零，下一任务正常。没有 ft_cause 的话，主机在这种情况下只能等到超时。VME 的定向程序 trap 时没有 vse 在 LSU 槽里，handler 都能执行到 ebreak（halted=1，fault=1），所以 VME 上这种情况没有出现。原因码由 RvvCore 内的寄存器直接给出，不经过 handler 和 LSU，VME 与 RVV 走同一个寄存器和同一条读路径。
+
+另外，`rvv_arithmetic_ft_trap_cocotb_test` 的 BUILD 注释写的是「trap → ebreak → io_fault」，实测是 trap 之后卡死，不会出现 io_fault。该目标是 manual，只用来看日志，注释留到以后统一修正。
+
+**模块级 `zvt_ft` 原因位**：`zvt_ft_rspar_unit` 每次 trap 都检查 `ft_trap_rspar_o=1`（`_expect_trap`）。retry 分支的 0 由整核的 cause=2 覆盖。
+
+**回归**（`4a4f1c8f`，干净工作树）
+- Verilator：M0 的 73 个目标，加上 `vme_ft_host_fe_trap`、`vme_ft_inj_two_traps_rvvft`、`rvv_ft_cause_host_test`，共 76 个。`Executed 76 out of 76 tests: 76 tests pass.`（941 s）。同一次还构建了 Highmem 顶层的 Verilog。
+- VCS：`vme_test_vcs`、`vme_test_ft_prod_vcs` 各 21/21，4 个 shard 的仿真时间与 M0 逐个相同（64193.75 / 64421.25 ns），说明原因寄存器不影响时序行为。
+- 第一次尝试把 ChiselSim 的 `coralnpu_core_axi_csr_tests` 也放进了列表。本机没有 `lz4.h`（`lz4-devel` 未装），Verilator 运行库编译失败，导致整次构建中止。这是环境问题。重跑去掉了该目标，原日志保留在 `attempt1_build_error/`。装好 lz4-devel 后补跑该目标（它只有在 poke `halted`/`fault` 时检查状态字，`ft_cause` 接 0）。
+
+**负对照**（正例日志归档之后才跑；每次用 `git checkout` 恢复）
+- 延后的 VME 报告改用实时 `vme_rspar_i`：`rvv_core_ft_trap_arb_test` FAILED，`cause 3 != expected 2`。
+- `ft_cause` 改成取最后一个非零原因：FAILED，`ft_cause 1 != expected 2`。
+
+**证据**：`/home/lizeyu/eng/npu_ft/test-data/06-m1-4a4f1c8f/`（`INDEX.txt`、`host_status_summary.txt`、`bazel_{verilator,vcs}.log`、`testlogs_*`、`neg/`），不入库。
+
+**遗留**
+- 装 lz4-devel 后补跑 `coralnpu_core_axi_csr_tests`。
+- Highmem 顶层（`0x200008`）只构建了 Verilog，没有用主机读验证（06 不做 Highmem 门级）。
+- 本机没有 linter（同 M0）。
 
 ---
 
