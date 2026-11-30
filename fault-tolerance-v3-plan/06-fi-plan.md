@@ -21,7 +21,7 @@
 |---|---|---|---|
 | M0 | 05 RTL 收尾：VCS 修复 + 生产回归 | — | ✅ `8fee255a` |
 | M1 | `ft_cause` 软件接口 + 验收 | M0 | ✅ `4a4f1c8f` |
-| M2 | 综合与本地工艺适配 | M1 | |
+| M2 | 综合与本地工艺适配 | M1 | 🔧 待综合（`26f3e8dd`） |
 | M3 | 网表冻结：时序检查 + tag 副本独立性 | M2 | |
 | M4 | 注错框架试点（VME INT8 matmul） | M3 | |
 | M5 | 正式注错实验 | M4 | |
@@ -273,6 +273,24 @@
 - 对每种 SRAM 映射做读写验收：首地址、末地址、部分字节写、高地址位，开启模型默认管脚检查；
 - 在无 FT 基线和生产 FT 网表上各跑一次上游 `rvv_core_mini_axi_netlist_test_suite`（[build_defs.bzl:99](tests/cocotb/build_defs.bzl#L99)）中适用于 `VmeCoreMiniAxi` 的基本读写用例。
 
+
+### M2 实施记录（进行中，2026-11-30）
+
+**已完成**：内仓提交 `26f3e8dd`。
+
+| 项 | 结果 |
+|---|---|
+| 工艺宏 | 新增 `USE_TSMC12_FT`（[Sram.v](../coralnpu/hdl/verilog/Sram.v)、[ClockGate.sv](../coralnpu/hdl/verilog/ClockGate.sv)）。上游 `USE_TSMC12FFC` 分支内容不变，只是 `ifdef` 改成了 `elsif` |
+| SRAM 单元（从本机库核对） | 4096 → `TS1N12FFCLLULVTA4096X128M4SWBSHO`，2048 → `TS1N12FFCLLULVTA2048X128M4SWBSHO`，512 → `TS1N12FFCLLULVTA512X128M2SWBSHO`；128 用 512 宏的低 128 行，地址高 2 位接 0。三个宏的管脚相同（BIST/SLP/DSLP/SD/CLK/CEB/WEB/A/D/BWEB/CEBM/WEBM/AM/DM/BWEBM/Q/PUDELAY/RTSEL/WTSEL）。仿真模型检查的 RTSEL 均为 `01`；WTSEL 为 512：`01`，2048/4096：`00`。视图有 VERILOG、CCS/NLDM `.lib`；`.db` 只有 ffgnp0p88v0c |
+| 时钟门控 | `CKLNQD10BWP6T16P96CPD`（TE/E/CP/Q），标准单元库 Verilog 和 ff `.lib` 中都有。上游 `USE_TSMC12FFC` 用的 `6T20…LVT` 本机没有 |
+| 工艺角 | 用户决定（P3）：标准单元 `tcbn12ffcllbwp6t16p96cpdffgnp0p88v0c.db`，SRAM `*_ffgnp0p88v0c.db`；1 GHz 约束，时序只作参考 |
+| 实际 SRAM 映射 | 普通 `VmeCoreMiniAxi`：5 × 512（ITCM、DTCM 的 bank，`RawTlulSram*`）；Highmem：32 × 4096。门级试点只需要 512 宏 |
+| SRAM 读写验收 | `sram_check/run_sram_check.sh`（VCS，真实模型，**不加** `TSMC_NO_TESTPINS_DEFAULT_VALUE_CHECK`）：128/512/2048/4096 四种深度，每种都覆盖首地址、末地址、每个地址位单独置位、每个地址位单独清零、偶数字节写、最高字节写、邻址不受影响。共 102 次读，0 错，模型 Error 0 条。负对照：512 的 RTSEL 改成 `00` 后，模型报 490 行 `input RTSEL should be set to 2'b01`，脚本判 FAIL |
+| 时钟门控检查 | 同一脚本：enable=te=0 时 0 个门控沿，enable=1 或 te=1 时每拍都有 |
+| DC 流程 | [synthesis/vme_core_mini/tsmc12_local/](../coralnpu/synthesis/vme_core_mini/tsmc12_local/README.md)：`run_dc.sh base\|ftprod`。两套配置用同一个 `VmeCoreMiniAxi.sv`、同一工艺、同一约束，只有 define 不同。不预加 dont_touch，也不关寄存器合并；`compile_ultra -no_autoungroup`。输出 netlist、ddc、svf、sdc、sdf、面积/时序/功耗/QoR、层次表、FI 候选管脚表（沿用旧工程 `export_fi.tcl`）。`run_info.txt` 记录提交号、RTL 与网表的 SHA256 |
+| 预检（`ELAB_ONLY=1`） | base、ftprod 都 analyze/elaborate/link 通过，各约 6 分钟，无 unresolved。各绑定 5 个 `TS1N12FFCLLULVTA512X128M2SWBSHO`、2 个 `CKLNQD10BWP6T16P96CPD`；ftprod 中 `u_zvt_rs`、`vme/u_zvt_ft`、`u_ft` 都是独立层次 |
+
+**待执行**：用户在独立终端运行两套完整综合（每套约 6 小时）。完成后补面积、WNS 和关键路径，再在网表上跑轻量读写套件。
 ---
 
 ## M3 · 网表冻结：时序检查 + tag 副本独立性
