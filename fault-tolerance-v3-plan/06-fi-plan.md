@@ -24,7 +24,7 @@
 | M1 | `ft_cause` 软件接口 + 验收 | M0 | ✅ `4a4f1c8f`（接口沿用，验收由 M1R 取代） |
 | M1R | 不可纠正错误只上报：删除 FT trap 注入路径 | M1 | ✅ `cc975023` |
 | M1R-2 | 同拍耗尽修复 + 主机轮询验收 | M1R | ✅ `8299339d`、`c1f66512` |
-| M2 | 综合与本地工艺适配 | M1R | 🔧 待综合（输入改为 `c1f66512`，ELAB 预检通过） |
+| M2 | 综合与本地工艺适配 | M1R | 🔧 待综合（RTL 预检 `c1f66512`，目录更名 `b2f62229`） |
 | M3 | 网表冻结：时序检查 + RS 奇偶功能验收 | M2 | |
 | M4 | 注错框架试点（VME INT8 matmul） | M3 | |
 | M5 | 正式注错实验 | M4 | |
@@ -325,8 +325,8 @@ bazel test //tests/cocotb/vme_test:rvv_backend_ft_dup_err_test \
   //tests/cocotb/vme_test:vme_ft_rspar_inj_rs_young_par_verilator
 xargs bazel test --keep_going --test_output=errors < test-data/06-m1r2/targets_verilator.txt
 bazel test --config=vcs //tests/cocotb/vme_test:vme_test_vcs //tests/cocotb/vme_test:vme_test_ft_prod_vcs
-ELAB_ONLY=1 ./synthesis/vme_core_mini/tsmc12_local/run_dc.sh base
-ELAB_ONLY=1 ./synthesis/vme_core_mini/tsmc12_local/run_dc.sh ftprod
+ELAB_ONLY=1 ./synthesis/vme_core_mini/tsmc12_ft/run_dc.sh base
+ELAB_ONLY=1 ./synthesis/vme_core_mini/tsmc12_ft/run_dc.sh ftprod
 ```
 
 **提交**：内仓 `8299339d`（逐表项耗尽判断 + 模块级回归）、`c1f66512`（FT 失败用例改为主机轮询）。软件接口边界不变：`ft_cause` 非零只表示本次任务有不可纠正错误，输出应视为无效；上报不保证核已停机，恢复与内存清理不在本项目范围。
@@ -357,7 +357,7 @@ ELAB_ONLY=1 ./synthesis/vme_core_mini/tsmc12_local/run_dc.sh ftprod
 ### 工艺宏（由 Bazel 显式传入，不修改生成的 VmeCoreMiniAxi.sv）
 
 **必须定义：**
-`VLEN_128`、`ZVE32F_ON`、`ZVT_ON`、`ZVTBF16FMM_ON`、`ZVTI16I32MM_ON`、`TB_SUPPORT`，以及新增的本地工艺宏（名称实施时定，如 `USE_TSMC12_LOCAL`）。
+`VLEN_128`、`ZVE32F_ON`、`ZVT_ON`、`ZVTBF16FMM_ON`、`ZVTI16I32MM_ON`、`TB_SUPPORT`，以及FT 工艺宏 `USE_TSMC12_FT`。
 
 > 新增一个独立的本地 TSMC12 工艺宏，在 `Sram.v` / `ClockGate.sv` 中选择本机 130b 系列单元；上游原有的 `USE_TSMC12FFC` 分支原样保留、不改动、不复用。
 > `TB_SUPPORT` 是综合必要项：不定义时，`rvv_backend_ft.sv` 中 FT trap 报出的 `mepc` 会是 0（见 [rvv_backend_ft.sv:378-382](hdl/verilog/rvv/design/rvv_backend_ft.sv#L378-L382)）；上游 ASAP7 综合流程也开启此宏。
@@ -422,10 +422,10 @@ ELAB_ONLY=1 ./synthesis/vme_core_mini/tsmc12_local/run_dc.sh ftprod
 | 实际 SRAM 映射 | 普通 `VmeCoreMiniAxi`：5 × 512（ITCM、DTCM 的 bank，`RawTlulSram*`）；Highmem：32 × 4096。门级试点只需要 512 宏 |
 | SRAM 读写验收 | `sram_check/run_sram_check.sh`（VCS，真实模型，**不加** `TSMC_NO_TESTPINS_DEFAULT_VALUE_CHECK`）：128/512/2048/4096 四种深度，每种都覆盖首地址、末地址、每个地址位单独置位、每个地址位单独清零、偶数字节写、最高字节写、邻址不受影响。共 102 次读，0 错，模型 Error 0 条。负对照：512 的 RTSEL 改成 `00` 后，模型报 490 行 `input RTSEL should be set to 2'b01`，脚本判 FAIL |
 | 时钟门控检查 | 同一脚本：enable=te=0 时 0 个门控沿，enable=1 或 te=1 时每拍都有 |
-| DC 流程 | [synthesis/vme_core_mini/tsmc12_local/](../coralnpu/synthesis/vme_core_mini/tsmc12_local/README.md)：`run_dc.sh base\|ftprod`。两套配置用同一个 `VmeCoreMiniAxi.sv`、同一工艺、同一约束，只有 define 不同。不预加 dont_touch，也不关寄存器合并；`compile_ultra -no_autoungroup`。输出 netlist、ddc、svf、sdc、sdf、面积/时序/功耗/QoR、层次表、FI 候选管脚表（沿用旧工程 `export_fi.tcl`）。`run_info.txt` 记录提交号、RTL 与网表的 SHA256 |
+| DC 流程 | [synthesis/vme_core_mini/tsmc12_ft/](../coralnpu/synthesis/vme_core_mini/tsmc12_ft/README.md)：`run_dc.sh base\|ftprod`。两套配置用同一个 `VmeCoreMiniAxi.sv`、同一工艺、同一约束，只有 define 不同。不预加 dont_touch，也不关寄存器合并；`compile_ultra -no_autoungroup`。输出 netlist、ddc、svf、sdc、sdf、面积/时序/功耗/QoR、层次表、FI 候选管脚表（沿用旧工程 `export_fi.tcl`）。`run_info.txt` 记录提交号、RTL 与网表的 SHA256 |
 | 预检（`ELAB_ONLY=1`） | base、ftprod 都 analyze/elaborate/link 通过，各约 6 分钟，无 unresolved。各绑定 5 个 `TS1N12FFCLLULVTA512X128M2SWBSHO`、2 个 `CKLNQD10BWP6T16P96CPD`；ftprod 中 `u_zvt_rs`、`vme/u_zvt_ft`、`u_ft` 都是独立层次 |
 
-**待执行**：用户在独立终端运行两套完整综合（每套约 6 小时）。M1R（`cc975023`）与 M1R 第 2 轮（`8299339d`、`c1f66512`）改动了 FT 的 trap 路径、RS 存储和 RVV 耗尽处理，综合输入已变；`c1f66512` 上 base、ftprod 的 `ELAB_ONLY=1` 预检均通过（见 M1R 第 2 轮）。完成后补面积、WNS 和关键路径，再在网表上跑轻量读写套件。
+**待执行**：用户在独立终端运行两套完整综合（每套约 6 小时）。M1R（`cc975023`）与 M1R 第 2 轮（`8299339d`、`c1f66512`）改动了 FT 的 trap 路径、RS 存储和 RVV 耗尽处理，综合输入已变；`c1f66512` 上 base、ftprod 的 `ELAB_ONLY=1` 预检均通过（见 M1R 第 2 轮）。内仓 `b2f62229` 将综合入口统一为 `synthesis/vme_core_mini/tsmc12_ft/`，沿用上述预检的 RTL 和脚本。完整综合从该目录运行 `./run_dc.sh base` 与 `./run_dc.sh ftprod`。完成后补面积、WNS 和关键路径，再在网表上跑轻量读写套件。
 ---
 
 ## M3 · 网表冻结：时序检查 + RS 奇偶功能验收
