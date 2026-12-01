@@ -23,7 +23,8 @@
 | M0 | 05 RTL 收尾：VCS 修复 + 生产回归 | — | ✅ `8fee255a` |
 | M1 | `ft_cause` 软件接口 + 验收 | M0 | ✅ `4a4f1c8f`（接口沿用，验收由 M1R 取代） |
 | M1R | 不可纠正错误只上报：删除 FT trap 注入路径 | M1 | ✅ `cc975023` |
-| M2 | 综合与本地工艺适配 | M1R | 🔧 待综合（输入改为 `cc975023`，ELAB 预检通过） |
+| M1R-2 | 同拍耗尽修复 + 主机轮询验收 | M1R | ✅ `8299339d`、`c1f66512` |
+| M2 | 综合与本地工艺适配 | M1R | 🔧 待综合（输入改为 `c1f66512`，ELAB 预检通过） |
 | M3 | 网表冻结：时序检查 + RS 奇偶功能验收 | M2 | |
 | M4 | 注错框架试点（VME INT8 matmul） | M3 | |
 | M5 | 正式注错实验 | M4 | |
@@ -274,6 +275,69 @@
 - 本机没有 linter（同 M0/M1）。
 - Highmem 顶层本轮重新构建通过，但仍未做主机读验证（06 不做 Highmem 门级）。
 
+### M1R 第 2 轮：RVV 同拍耗尽与主机轮询（综合前收尾）
+
+**要回答的问题：** 两个不同 RVV 表项同拍耗尽时是不是都被放弃？主机能不能只靠软件路径（轮询状态字）判断任务失败并读到正确的码？
+
+**发现 1（RTL）**：`rvv_backend_ft` 用同一组 `err[]` 既做「耗尽判断」又做「单比特上报」。`err[j]` 先按端口算，再因较早端口已上报而清零；下面的状态更新又用 `!err[j]` 决定重放还是放弃。两个不同 ROB 表项同拍耗尽时，后一个表项被清零后走了重放分支：`pend` 重新置 2、`retry` 加 1 并在 `RW` 位宽内回绕到 0，于是它在最后一次重试之后又重放两次，之后还能再耗尽、再上报。主机在同一拍只看到一个事件，`ft_cause` 也仍是正确的首因，所以「结束之后读一次 CSR=01」的用例抓不到。
+
+**修正 1**：`exhaust[j]` 逐表项判定，状态更新只按它决定放弃/重放；`err[j]` 退化为同拍归并后的上报位（`err_valid_o <= |err && !flush`），归并只发生在这一处。同一 ROB 表项的双份结果配对、不同表项的独立比较不变；仿真痕迹与 `st_err` 统计改用 `exhaust`。
+
+**新用例（模块级）**：`rvv_backend_ft_dup_err_test`。新增 `rvv_backend_ft_dup_err_wrapper.sv`（端口 0/1 一组、2/3 一组，`dbg_vld`/`dbg_pend`/`dbg_retry` 直接引出实例状态）与 `.vlt`，复用现有 `verilator_cocotb_model` + `cocotb_test_suite` 入口，不新建整核 bench。
+
+| testcase | 内容 |
+|---|---|
+| `ft_dup_exhaust_same_cycle_test` | 两个表项同拍达到 retry 上限并失配。检查：该拍不放行任何未验证结果、恰好一拍上报、之后 12 拍无 copy-2 发射、两个 retry 都保持上限不回绕、pend 归零、vld 保留；回放阶段先累计 12 次 copy-2 作为正对照 |
+| `ft_exhaust_single_and_pair_test` | 同一表项双份结果 → 一次比较、只从端口 0 放行、表项释放；单个表项独自耗尽 → 一次上报、之后不重放、retry 保持上限 |
+
+**负对照**：只把 `rvv_backend_ft.sv` 退回 `cc975023` 的版本 → `ft_dup_exhaust_same_cycle_test` FAIL（`2 copy-2 issues after the last retry: the later entry was replayed although it had none left`）；恢复后 PASS。日志 `neg/dup_err_old_rtl.log`。
+
+**发现 2（测试）**：FT 失败用例的判据不是软件会走的路。`rvv_ft_cause_host_test` 先等 halted 最多两万拍再读状态字；VME 的失败用例先等 trace 里的 `[VME_FT_ERR]`，VME 侧还拿 trace 里第一个 FT 报错的原因码当预期值。核在标量 LSU 卡住时前者等不到，后者也无法发现「主机读到的码是错的」。
+
+**修正 2**：两处都改成真实软件路径——启动任务后轮询 AXI 状态字 `+0x8`；首次读到非零 `ft_cause` 即与该用例预先声明的码比较，匹配判 DETECTED，不匹配立即失败，始终为零由 20000 拍上限报超时。不等 halted、fault、handler 或日志，trace 只在事后诊断。`io_fault`/`io_halted` 未改动；普通非 FT 用例继续 `wait_for_halted()`。
+
+| 失败来源 | 目标 | 预先声明 | 实测首次读到 |
+|---|---|---|---|
+| RVV 重试耗尽 | `rvv_ft_cause_host_test` | `01` | `01`（130 拍） |
+| VME 重试耗尽 | `vme_ft_inj_trap`、`vme_ft_inj_trap_fe` | `10` | `10`（360 / 280 拍） |
+| VME RS 奇偶 | `vme_ft_rspar_inj_rs_par`、`_rs_mid_par`、`_rs_tag_par`、`_rs_young_par` | `11` | `11`（rs_par 320 拍） |
+| 两源同时失败 | `vme_ft_inj_two_traps` | `01` 或 `10` | `01`（280 拍） |
+
+`two_traps` 是唯一两个错误都可能先到的用例，程序本身不固定顺序，因此对首次非零值接受 1 或 2；它真正的判据仍是「第二种错误不覆盖第一种」（6000 拍 settle 后再读到同一个值，且 trace 里两条上报都在）。原来的「过很久仍然保持」检查（trap 后 2000 拍再读）和核复位清零点保留不变。
+
+**验证**（干净提交 `c1f66512`）
+- 定向 10 个目标全部通过：新模块用例 1 个、上表 8 个，加非 FT 对照 `vme_ft_host_fe_trap` 1 个。
+- Verilator 全量 77/77：`Executed 66 out of 77 tests: 77 tests pass.`（1028.9 s）。11 个目标复用定向运行的缓存，正是那 10 个定向目标加 `check_commit_uniqueness_test`。
+- VCS：`vme_test_vcs`、`vme_test_ft_prod_vcs` 各 4 个 shard 通过（`Executed 2 out of 2 tests: 2 tests pass.`）。
+- `ELAB_ONLY=1`（两套并发）：base 6m50s、ftprod 7m36s，均 `dc exit 0`，DC 日志 0 条 `Error`、0 条 unresolved。两个 config 用同一个 RTL 文件（sha256 `39aab5c4…`），只有宏不同。完整综合没有运行。
+
+**命令**（内仓根目录）
+```bash
+bazel test //tests/cocotb/vme_test:rvv_backend_ft_dup_err_test \
+  //tests/cocotb:rvv_ft_cause_host_test_verilator \
+  //tests/cocotb/vme_test:vme_ft_inj_trap_verilator \
+  //tests/cocotb/vme_test:vme_ft_inj_trap_fe_verilator \
+  //tests/cocotb/vme_test:vme_ft_inj_two_traps_rvvft_verilator \
+  //tests/cocotb/vme_test:vme_ft_host_fe_trap_verilator \
+  //tests/cocotb/vme_test:vme_ft_rspar_inj_rs_par_verilator \
+  //tests/cocotb/vme_test:vme_ft_rspar_inj_rs_mid_par_verilator \
+  //tests/cocotb/vme_test:vme_ft_rspar_inj_rs_tag_par_verilator \
+  //tests/cocotb/vme_test:vme_ft_rspar_inj_rs_young_par_verilator
+xargs bazel test --keep_going --test_output=errors < test-data/06-m1r2/targets_verilator.txt
+bazel test --config=vcs //tests/cocotb/vme_test:vme_test_vcs //tests/cocotb/vme_test:vme_test_ft_prod_vcs
+ELAB_ONLY=1 ./synthesis/vme_core_mini/tsmc12_local/run_dc.sh base
+ELAB_ONLY=1 ./synthesis/vme_core_mini/tsmc12_local/run_dc.sh ftprod
+```
+
+**提交**：内仓 `8299339d`（逐表项耗尽判断 + 模块级回归）、`c1f66512`（FT 失败用例改为主机轮询）。软件接口边界不变：`ft_cause` 非零只表示本次任务有不可纠正错误，输出应视为无效；上报不保证核已停机，恢复与内存清理不在本项目范围。
+
+**证据**：`test-data/06-m1r2/`（`targets_verilator.txt`、`bazel_{verilator,vcs}.log`、`testlogs_*`、`elab/`、`neg/`），不入库。
+
+**遗留**
+- 同拍耗尽只有模块级证据。整核没有构造出两个 ROB 表项同拍耗尽的程序：RVV 的 retry 计数没有对外开放的注错点，无法从程序侧凑出同拍。
+- `two_traps` 两种原因码的先后顺序仍未固定为单一值。
+- 本机仍无 `lz4.h`（`coralnpu_core_axi_csr_tests` 不跑）、无 linter（同 M0/M1/M1R）。
+
 ---
 
 ## M2 · 综合与本地 TSMC12 工艺适配
@@ -361,7 +425,7 @@
 | DC 流程 | [synthesis/vme_core_mini/tsmc12_local/](../coralnpu/synthesis/vme_core_mini/tsmc12_local/README.md)：`run_dc.sh base\|ftprod`。两套配置用同一个 `VmeCoreMiniAxi.sv`、同一工艺、同一约束，只有 define 不同。不预加 dont_touch，也不关寄存器合并；`compile_ultra -no_autoungroup`。输出 netlist、ddc、svf、sdc、sdf、面积/时序/功耗/QoR、层次表、FI 候选管脚表（沿用旧工程 `export_fi.tcl`）。`run_info.txt` 记录提交号、RTL 与网表的 SHA256 |
 | 预检（`ELAB_ONLY=1`） | base、ftprod 都 analyze/elaborate/link 通过，各约 6 分钟，无 unresolved。各绑定 5 个 `TS1N12FFCLLULVTA512X128M2SWBSHO`、2 个 `CKLNQD10BWP6T16P96CPD`；ftprod 中 `u_zvt_rs`、`vme/u_zvt_ft`、`u_ft` 都是独立层次 |
 
-**待执行**：用户在独立终端运行两套完整综合（每套约 6 小时）。M1R（`cc975023`）改动了 FT 的 trap 路径与 RS 存储，综合输入已变；该提交上 base、ftprod 的 `ELAB_ONLY=1` 预检均通过（见 M1R 结果）。完成后补面积、WNS 和关键路径，再在网表上跑轻量读写套件。
+**待执行**：用户在独立终端运行两套完整综合（每套约 6 小时）。M1R（`cc975023`）与 M1R 第 2 轮（`8299339d`、`c1f66512`）改动了 FT 的 trap 路径、RS 存储和 RVV 耗尽处理，综合输入已变；`c1f66512` 上 base、ftprod 的 `ELAB_ONLY=1` 预检均通过（见 M1R 第 2 轮）。完成后补面积、WNS 和关键路径，再在网表上跑轻量读写套件。
 ---
 
 ## M3 · 网表冻结：时序检查 + RS 奇偶功能验收
