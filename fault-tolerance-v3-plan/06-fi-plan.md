@@ -17,6 +17,7 @@
 | P4 | 2026-11-30 | 用户决定：不可纠正错误只做主机上报，删除 FT 专用 trap 注入与相关仲裁/哨兵/tag 副本；M3 的 tag 副本验收改为新网表上的功能验收 |
 | M2/M3 | 2026-12-01 | 完整综合证据（`b2f62229` 两套网表：身份、面积口径、时序与证据边界）；门级仿真入口（`4a6afe5b`）；两套网表无故障运行；生产 FT 网表上 RS `rob_tag` 存储位定向注错，主机读到 `11` |
 | M4 | 2026-12-01 | 门级注错框架与试点（`cc4a6790`）：入口验证（实测仿真时钟 1250 ps、精度 1 ps；SEU 改为翻转 UDP 状态，并加 `Q_buf` 网络写入的负对照；SET 成对对照）、7 类分类器定向用例、两套网表 90 个故障的固定种子试点、吞吐与 M5 规模估算、全量回归 |
+| M5-prep | 2026-12-01 | M5 实施准备（`a2c70151`）：两个正式负载（VME INT8 GEMM 32×32×32、官方 RVV INT8 matmul 4×4×48）接入并在两套网表上与 numpy 逐元素一致，执行单元活动证据；RVV 纠正路径真实 SEU 阳性对照；统计口径；SET 脉宽敏感性方法；144 个故障的固定种子试跑与实测吞吐；正式抽样方案 |
 
 ## 里程碑概览
 
@@ -28,8 +29,8 @@
 | M1R-2 | 同拍耗尽修复 + 主机轮询验收 | M1R | ✅ `8299339d`、`c1f66512` |
 | M2 | 综合与本地工艺适配 | M1R | ✅ 网表 `b2f62229`（base / ftprod），门级入口 `4a6afe5b` |
 | M3 | 网表冻结：时序检查 + RS 奇偶功能验收 | M2 | ✅ 已签收（`4a6afe5b`，`b2f62229` 网表冻结） |
-| M4 | 注错框架试点（VME INT8 matmul） | M3 | ✅ 已交付，待签收（`cc4a6790`） |
-| M5 | 正式注错实验 | M4 | |
+| M4 | 注错框架试点（VME INT8 matmul） | M3 | ✅ 已签收（`cc4a6790`） |
+| M5 | 正式注错实验 | M4 | 准备完成（`a2c70151`），待用户确定正式规模（§M5 实施准备记录 第 6 节） |
 
 ---
 
@@ -991,6 +992,260 @@ done   # 8 路并行：--jobs 8，输出目录 par8_${c}
 - 每域报告分母、样本量和不确定性；
 - 所有 SDC、检测和超时样本均有原始日志支撑，可单独复现。
 
+### M5 实施准备记录（2026-12-01）
+
+**结论：M5 的两个负载、RVV 纠正路径阳性对照、统计口径和批跑入口都已就绪，停在正式大批量注错之前，等用户按第 6 节确定规模。** 两个负载在 base 和 ftprod 两套冻结网表上都与 numpy 逐元素一致，并用执行单元的端口活动确认走到了预期单元（VME PE 阵列 / RVV ALU、MUL）。在 ftprod 上用一次真实 SEU 触发了 RVV DMR 失配与重放，结果为 corrected。固定种子试跑 144 个故障（两种负载 × 两套网表），全部注入生效，批跑、分类和吞吐都已实测。生产 RTL、冻结网表和 VCS 模型都没有改动或重编（模型仍是 M4 时 10:52 编译的 Bazel 缓存）。
+
+| 项 | 值 |
+|---|---|
+| 内仓提交 | `a2c70151`（基于 `cc4a6790`；只改 `tests/cocotb/fi/`，另在 `tests/cocotb/vme_test/BUILD` 的 `exports_files` 里加了 `vme_test_utils.h`）；试跑和回归都在这个提交上。`abec2dc5`：抽样器支持按层指定样本数（只影响列表生成，见第 8 节） |
+| 网表 | `b2f62229` 冻结网表，未改；SHA-256 仍由 genrule 校验 |
+| 证据 | `test-data/06-m5-prep/`（不入库，见 `INDEX.txt`） |
+
+#### 1. 负载
+
+**接入方式**：新增 `fi_workloads.py`，每个负载 = ELF + 固定种子（`0x06D5`）的操作数 + numpy golden。trial 经 AXI 加载 ELF 和操作数、清零输出缓冲区，然后进入与 M4 相同的运行循环（注入、主机轮询、FT 事件监视），停机后经 AXI 读回输出逐元素比较。BUILD 中用 `+FI_WORKLOAD=<名字>` 选择负载，目标为 `fi_golden_<wl>_<cfg>_vcs`、`fi_trial_<wl>_<cfg>_vcs`；M4 的 `vme_m4` 路径保持原样，M4 的定向用例和试点列表在本提交下逐字节复现（第 7 节）。无故障运行额外统计执行单元端口活动（`ActivityMonitor`，只在 golden 运行中开启）。
+
+**1.1 VME 主负载：INT8 GEMM 32×32×32（`vme_gemm_int8.cc`）**
+
+官方 `vme_matmul_test.cc` 每次运行只执行一条矩阵乘指令（`vtmmu`/`vtmms`，输出最多 16×16，tk ≤ 4），本身不是 GEMM。新程序完全沿用它的指令和数据搬运方式（`vtzero`、按 8/KMAX 间隔的 `vle8` 行加载、`vtmms`、`vtmv.v.t` + `vse32` 回读，头文件同为 `vme_test_utils.h`），只是放进 GEMM 在这个引擎上的输出驻留循环里：
+
+- C[32×32] (int32) = int8(A[K×32])ᵀ · uint8(B[K×32])，K = 32；
+- 4 个 int32 累加 tile（mt0/4/8/12）对应输出的 2×2 分块；每个 K 步（4 行）加载两块 A、两块 B 各一次，发 4 条 `vtmms`，每个操作数块供两条使用；共 8 个 K 步、32 条 `vtmms`，最后回读 64 行；
+- 寄存器分配与 `vme_ft_overlap_test.cc` 相同（A0 v8、A1 v24、B0 v16、B1 v0），回读经 v4..v7 暂存，在最后一条 `vtmms` 之后。
+
+**形状选择**（RTL 扫描 `fi_workload_scan_{base,ftprod}_verilator`，每个形状都与 numpy 一致）：
+
+| K | base 周期 | ftprod 周期 | K 循环占窗口比例（base） |
+|---|---|---|---|
+| 4 | 764 | 778 | 10% |
+| 16 | 989 | 1 045 | 30% |
+| **32** | **1 289** | **1 401** | **47%** |
+| 64 | 1 889 | 2 113 | 64% |
+
+每多一个 K 步，base 多 75 拍、ftprod 多 89 拍；与 K 无关的部分约 690 拍（配置、`vtzero` 和 64 行回读）。门级仿真的耗时主要在运行阶段，且随活动量增加（GEMM base 每拍约 15 ms，M4 约 7 ms），所以窗口长度直接决定吞吐。K = 32 时 K 循环约占一半窗口，每故障耗时约为 M4 的 2.5～3.5 倍（第 5 节）；K = 64 再增加约 45% 的运行时间。选 K = 32 作为折中。
+
+**与 M4 短 case 相比多覆盖的实际计算**（门级 golden 的端口活动，base）：
+
+| 项 | M4（`vtmmu_mt0`，16×16，tk=3） | GEMM 32×32×32 |
+|---|---|---|
+| 矩阵乘指令 | 1 条 `vtmmu` | 32 条 `vtmms`（有符号 A） |
+| 累加 | 从 0 开始，只有一次外积 | 每个 tile 跨 8 个 K 步累加，后一条依赖前一条的累加结果（同 tile RAW） |
+| tile | mt0 | mt0/4/8/12 四个 int32 累加 tile |
+| 连续发射 | 无 | 每个 K 步 4 条互不相关的 `vtmms` 背靠背进入 PE（含 FT 的重叠检查） |
+| K 深度 | tk = 3 | tk = 4（KMAX） |
+| PE 忙周期 / 窗口 | 12 / 414（2.9%） | 248 / 1 288（19.3%） |
+| PE 退休（`peRtVld`） | 1 | 32 |
+| MT 写周期 | 6 | 160 |
+| 向量加载/存储结果（LSU） | 72 | 384 |
+
+M4 短 case 的 PE 只在窗口的 3% 里工作，注入到 PE 的故障绝大多数落在空闲期，不适合作为评估 PE 保护的主负载。
+
+**内存**：ITCM 8 KB、DTCM 32 KB（`coralnpu_v2_binary` 默认值，即 `VmeCoreMiniAxi` 的 ITCM 1 个、DTCM 4 个 512×128 宏）。`.text`+`.crt` 1 136 B；`.data` 8 224 B（A、B 按 K_MAX=64 各 2 KB，C 4 KB），`.bss` 68 B，结束于 0x12064；栈 128 B 在 0x17F80～0x18000，最大调用深度 2 层（crt、main 各 16 B 栈帧，`KStep`/`ReadbackTile` 为叶函数）。
+
+**1.2 RVV 对照负载：官方 INT8 matmul 4×4×48**
+
+直接使用官方 `//tests/cocotb/rvv/ml_ops:rvv_matmul`（`matmul_runner.cc` + `rvv_matmul.cc`，即 `rvv_ml_ops_cocotb_test` 的 `core_mini_rvv_matmul_c_test` 所用程序），不改代码；形状由运行时变量 `lhs_rows/rhs_cols/inner` 决定。官方测试用 16×16×48，在 RTL 上 11 081 / 12 670 拍，是 M4 窗口的 27 倍，不适合批量注错。选 **4×4×48**（RTL 941 / 1 054 拍）：保留官方的 inner = 48，即每个输出元素有一次完整迭代（vl = 32）和一次尾迭代（vl = 16），16 个输出元素，窗口与 GEMM 同一量级。每个输出元素执行 `vmv`、`vwadd`（ALU）、`vwmacc`（MUL）、`vredsum`（PMTRDT）和 `vle8`/`vse32`。操作数改为固定种子（官方测试用未设种子的 `np.random`）。内存：`.text`+`.crt` 1 088 B，`.data` 12 320 B（按 32×128 的最大形状静态分配），`.bss` 76 B，栈同上。
+
+**1.3 门级 golden 与执行单元证据**（`fi_golden_*_vcs`，第 7 节回归中的运行）
+
+| | GEMM base | GEMM ftprod | RVV base | RVV ftprod |
+|---|---|---|---|---|
+| 窗口（周期，= `GOLDEN_CYCLES`） | 1 288 | 1 400 | 940 | 1 053 |
+| RTL 扫描（同一形状） | 1 289 | 1 401 | 941 | 1 054 |
+| 输出不符元素 | 0 / 1 024 | 0 / 1 024 | 0 / 16 | 0 / 16 |
+| 状态字 | `0x1` | `0x1` | `0x1` | `0x1` |
+| VME PE 忙周期 | 248 | 344 | 0 | 0 |
+| VME MT 写周期 | 160 | 288 | 0 | 0 |
+| RVV ALU 结果 | 0 | 0 | 329 | **658** |
+| RVV MUL 结果 | 0 | 0 | 192 | **384** |
+| RVV PMTRDT 结果 | 0 | 0 | 16 | 16 |
+| RVV LSU 结果 | 384 | 384 | 112 | 112 |
+| VRF 写 | 384 | 384 | 633 | 633 |
+
+（门级与 RTL 差 1 拍是计数起点不同：门级从 `execute_from` 返回后的第一个上升沿计。）RVV 负载在 ftprod 上 ALU、MUL 结果恰好是 base 的 2 倍，而 PMTRDT、LSU、VRF 写不变，正是 `rvv_backend_ft` 的白名单（ALU 除 CMP、MUL/MAC、DIV、FMA；归约和访存不做 DMR）：每个白名单 uop 执行两次、提交一次。VME 负载期间 RVV ALU/MUL 为 0，RVV 负载期间 PE 为 0。FT 带来的窗口增长：GEMM +8.7%，RVV +12.0%。
+
+端口说明：MUL、PMTRDT、LSU 的 ready 端口和 `peCmdRdy` 在网表中有未驱动位（DC 去掉了恒为 1 的 ready），表中一律用 valid 位计数；ftprod 的 `peRtVld` 全部未驱动（FT 下退休经 `zvt_ft`），所以 ftprod 用 PE 忙周期和 MT 写作证据。
+
+#### 2. RVV 纠正路径的定向阳性对照（ftprod，真实 SEU）
+
+**设计**：沿用 RTL 定向用例的思路（`RVV_FT_INJECT_ON` 在 `u_ft` 输入处把一次比较的结果取反），改为用真实 SEU 只污染一个副本：在 MUL/MAC 单元的流水寄存器 `u_mul8_delay`（tile 0 字节 0 × 字节 0 的 8×8 部分积，bit 0）保存有效 uop（`u_valid_delay=1`）时翻转其 UDP 状态（M4 的注入器，不改）。同一时刻寄存器里只有一个副本，两副本必然不一致。测试 `fi_rvv_corrected_test`（目标 `fi_rvvcorr_ftprod_vcs`）先做无故障参考运行，从窗口中段按顺序取候选（单元、周期、ROB 表项），逐个注入，直到得到 corrected；对每个未成功的候选，记录卡在哪一步：故障没有到达 `u_ft` 比较（被单元内屏蔽，如尾元素）、没有重放（`retry` 未加 1）、或监视器漏看。
+
+**首个候选即成功**：`INST_MAC_0__u_mac/…u_mul8_delay/q_reg_0_`，第 281 拍下降沿经 `CDN_i` 由 1 翻成 0，ROB 表项 13。`u_ft` 的输入/输出端口按 `PU2ROB_t` 布局（每端口 261 位，含 TB_SUPPORT 的 `uop_pc`）解码。
+
+| 周期 | 表项 13 的事件 |
+|---|---|
+| 281 | 注入（MAC 0 部分积寄存器里是表项 13 的第一个副本） |
+| 282 | 该副本到达 `u_ft`（端口 1），`w_data[0]=0`（无故障运行为 1），被保存（283 拍 `have=1`） |
+| 284 | 第二个副本到达，`w_data[0]=1`，失配 |
+| 285 | `retry` 0→1、`pend`=2、`have` 清零；监视器记录 (285, 13) |
+| 286～287 | `pend` 2→1→0，两个副本重新发射 |
+| 288、289 | 重放的两个副本到达（端口 2、3）并一致，289 拍转发给 ROB |
+| 290 | 表项释放（`vld`=0） |
+
+运行正常停机（第 1052 拍，与无故障相同，重放未拉长窗口），输出 16 个元素全对，状态字 `0x1`，无检测，分类 **corrected**；SEU 自然演化检查通过。该故障固化为定向用例 `fi_case_corrected_rvv_mac_vcs`（与 M4 的 8 个定向用例同一机制），纳入回归。完整轨迹在 `testlogs_vcs/fi_rvvcorr_ftprod_vcs/`。
+
+**过程中排除的一个位置**：最初选 ALU 的第一级结果寄存器（`uop_p1/q_reg_w_data`），参考运行显示它在整个窗口里从未装载（`uop_valid_p1` 恒为 0）：这个程序的 `vwadd`/`vmv` 结果在第 0 级直接离开 ALU，不经过 p1。这属于“故障没有击中活动窗口”，因此改到确实在流水线里保存结果的 MAC 寄存器。
+
+M4 未验证项 1（RVV 纠正事件未被真实故障触发）由此关闭。M4 未验证项 2（主机读到 `fault=1`）也在试跑中出现了真实门级触发（第 5 节）。
+
+#### 3. 统计口径
+
+**3.1 FT 相关单元的归属**（域定义与 M4 相同，未重划）
+
+| 单元 | 域 | 说明 |
+|---|---|---|
+| `zvt_ft`（含 dupBuf、比较、提交/回滚、done 掩码） | FT 自身 | 基线没有的单元单列，不计入 VME PE |
+| RS 奇偶存储 `u_zvt_rs/par_mem_reg*`（144 个触发器） | FT 自身 | 按路径可分 |
+| RS 奇偶生成/校验组合逻辑 | VME RS | 与 RS 其余逻辑在同一模块内，按路径分不开。ftprod 的 VME RS 比 base 多 3 053 µm² 组合、1 359 µm² 时序（`zvt_ft_rs` 的奇偶逻辑和 FT 记账），这部分 FT 逻辑留在 VME RS 域 |
+| `rvv_backend_ft`（replay_mem、hold、比较） | FT 自身 | |
+| `u_ft_cause` | FT 自身 | 7 个单元，2.2 µm² |
+
+另一点不可比：`zvtMt` 本层的读/写网络按读数据扇入锥划分，两套网表综合结构不同，读网络 base 60 291 → ftprod 43 683 µm²、写网络 79 397 → 86 499 µm²（合计 139 687 → 130 182）。比较 base 与 ftprod 时，读、写网络各自的 SDC 率可以分别报告，但涉及面积的结论应在“读+写合计”或“VME 总体”层面给出。
+
+**3.2 “VME 总体”包含的单元**：`B/vme/` 下全部单元（`zvtPeArray`；`zvtMt` 的 `mtReg` 和读/写网络；VME 控制 `zvtCtrl`、VME LSU RS、`rtCmdRs`、`mtInfoRs` 和 `vme` 本层），加 `B/u_zvt_rs`（ftprod 含奇偶存储），ftprod 再加 `B/vme/u_zvt_ft`。面积（Liberty）：
+
+| | base SEU（时序） | base SET（组合） | ftprod SEU | ftprod SET |
+|---|---|---|---|---|
+| 全核标准单元 | 113 406.7 | 472 891.9 | 127 639.9 | 492 084.6 |
+| VME 总体 | 57 615.5（50.8%） | 294 583.9（62.3%） | 62 541.8（49.0%） | 292 155.9（59.4%） |
+
+其中 VME 控制只有 base 1 633 µm²、ftprod 2 612 µm²（约占其他域的 1%）。为了让 VME 总体和 FT 自身的两部分都有自己的样本数，M5 抽样器增加了 `--strata m5`：**域不变**，只把两个域拆成抽样子层，`其他` → `other/vme_ctrl` + `other/rest`，`FT 自身` → `ft_self/vme`（`zvt_ft`、奇偶存储）+ `ft_self/rvv`（`rvv_backend_ft`、`ft_cause`）。base 共 16 个（子层 × 模型）分层，ftprod 20 个。M4 的 `--strata domain` 输出逐字节不变。
+
+**3.3 从分层结果合成**（`fi_report.py`）
+
+- 分层内：单元按面积加权抽取，所以分层内的比例 p̂ₕ = kₕ/nₕ 已经是面积加权的每故障概率，不再加权。分母不计 inject_fail、sim_fail。
+- 合成到域、VME 总体或全核：按同一故障模型所在类别的面积加权，SEU 用时序面积，SET 用组合面积：R = Σ Wₕ p̂ₕ，Wₕ = Aₕ / Σ Aₕ；标准误 √(Σ Wₕ² p̂ₕ(1−p̂ₕ)/nₕ)；每层取 Clopper-Pearson 上限再加权求和，作为保守上限。这一步需要“单元的原始故障率与 Liberty 面积成正比”的假设，在 SEU 和 SET 内部分别成立即可。
+- base 与 ftprod 的比较：ftprod 面积更大，同一比例代表更多 SDC。所以另报“SDC 敏感面积” S = Σ Aₕ p̂ₕ（µm²）。在同一故障模型内，S_ftprod / S_base 就是每单位时间 SDC 次数之比，不需要知道每 µm² 的原始翻转率。如果按“每次负载运行”比较，还要乘以窗口长度（GEMM 1400/1288，RVV 1053/940），因为 FT 拉长了暴露时间。
+- SEU 与 SET 合并：需要两种模型每 µm² 的相对发生率 r（SET 还取决于脉宽分布）。现在没有依据，所以**分别报告**，不相加；如需单一数字，只给出 S_SEU + r·S_SET 关于 r 的曲线，并注明是假设。
+- 时间：故障时刻在负载窗口内均匀抽取，结果是“窗口内发生一次故障”的条件概率；窗口外（加载、停机后）不在统计范围内。SRAM 宏（ITCM/DTCM）和 2 个集成门控单元不在“全核标准单元”内。
+- 检测类别要拆开报告：`det_ft_cause≠0` 是 FT 上报，`det_fault=1` 是核自身的异常（例如第 5 节的标量寄存器翻转）。原始记录两者都保留。
+
+#### 4. SET 模型假设与脉宽敏感性
+
+**模型假设（零延迟门级实验）**：SET 是在一个组合单元输出管脚上的矩形脉冲，脉宽 w ~ U[100, 500] ps，起点在周期内均匀分布（起点、终点不落在时钟沿上），周期按实测 1 250 ps（两种新负载的 golden 都测得 1 250 ps、偏差 0、精度 1 ps）。没有门延迟、没有电气屏蔽，只有逻辑屏蔽和锁存窗口屏蔽；脉冲是否被触发器采到只取决于它是否覆盖上升沿。结论只针对这个模型，不代表物理 SER。每条样本都保留 `set_offset_ps`、`set_width_ps`、实际脉冲区间 `set_window_ps` 和覆盖的上升沿数 `set_edges_covered`。
+
+**敏感性检查办法**（`fi_report.py` 已实现前三项）：
+
+1. 覆盖指示 c = 1[脉冲覆盖上升沿] 是 (起点, 脉宽) 的确定函数（M4 的 51 条和本次 80 条 SET 全部与几何计算一致），在均匀相位下 P(c=1 | w) = w/T。先检查实测覆盖比例与 mean(w)/T 是否一致。
+2. 按 c 分两组估计 p₁ = P(非屏蔽 | 覆盖)、p₀ = P(非屏蔽 | 未覆盖)。p₀ 只来自异步端、门控时钟、SRAM 管脚这类节点，预期接近 0。
+3. 在覆盖组内检查 p₁ 是否随 w 变化：按脉宽三分位做 Cochran-Armitage 趋势检验（正式样本量下可改用以 w 为协变量的 logistic 回归）。
+4. 若 p₁ 与 w 无关、p₀ ≈ 0，则任何脉宽分布 F 下的 SET 结果可以不重跑直接换算：p(F) = E_F[w/T]·p₁ + (1 − E_F[w/T])·p₀，即 SET 结果与平均脉宽近似成正比。以本模型的均值 300 ps 为基准，换到 100 ps 约为 1/3。若趋势检验显著，则按脉宽分层报告，不做这种换算。
+
+试跑数据（4 批合计 80 条 SET）：覆盖 18 条（23%，模型预测约 22%），其中 2 条非屏蔽（都在 MT 存储，见第 5 节）；未覆盖 62 条，非屏蔽 0 条。样本太少，不能下结论，只说明流程可用。
+
+#### 5. 固定种子试跑
+
+**样本量与理由**：种子 605，`--strata m5`，每个（子层 × 模型）分层 2 个，base 32 个、ftprod 40 个，两种负载共 144 个（列表 `//tests/cocotb/fi:fi_m5trial_faults_<wl>_<cfg>`）。每层 2 个保证每类单元的注入器都在新负载上走一遍；每个（负载 × 网表）组合 32～40 个，用来测平均墙钟：进程墙钟的变异系数为 19～29%（主要来自启动排队），均值的标准误约 4～5%。不用于估计比例。8 路并行（与 M4 相同），四批依次运行，彼此不重叠。注入方法、分类器、单元全集与面积、M4 的入口验证结论沿用 M4（框架、网表、模型都相同，M4 的列表在本提交下逐字节复现）。同一网表的两个负载用了同一种子，所以第 i 个故障选中的是同一个单元，只是时刻不同。
+
+**结果**（`trial/summary.txt`）
+
+| | GEMM base | GEMM ftprod | RVV base | RVV ftprod |
+|---|---|---|---|---|
+| 故障数 | 32 | 40 | 32 | 40 |
+| masked / corrected / detected / sdc / timeout | 29 / 0 / 0 / 3 / 0 | 36 / 0 / 1 / 3 / 0 | 32 / 0 / 0 / 0 / 0 | 38 / 0 / 1 / 1 / 0 |
+| inject_fail / sim_fail / detected_and_timeout | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| 注入生效；SEU 自然演化；SET release / 起点函数值 | 32；14/14；18/18 / 18/18 | 40；18/18；22/22 / 22/22 | 32；14/14；18/18 / 18/18 | 40；18/18；22/22 / 22/22 |
+| preflight | 1288 拍、输出一致、`0x1` | 1400 | 940 | 1053 |
+
+非屏蔽样本：
+
+| 故障 | 层 | 位置 | 结果 |
+|---|---|---|---|
+| `vme_gemm-base-s605-0010/0011` | VME MT 存储 SEU | `mtReg/…mtRetByte/q_reg_*` | SDC，1 个元素错 |
+| `vme_gemm-base-s605-0013` | VME MT 存储 SET | `mtRetByte/U8`，脉冲覆盖沿 | SDC |
+| `vme_gemm-ftprod-s605-0019`、`-0021` | VME MT 存储 SEU、SET | 同上 | SDC（未保护域，预期） |
+| `vme_gemm-ftprod-s605-0004` | FT 自身 / VME | `u_zvt_ft/done_reg_0__2__2__0_`（done 掩码），第 425 拍 | **SDC**：FT 自身逻辑引入的 SDC，对应“已延后：done 掩码保护”。正式实验中需如实报告 |
+| `vme_gemm-ftprod-s605-0033`、`rvv_mm-ftprod-s605-0033` | 其他 / 标量核 | `core/score/regfile/regfile_2_reg_1_`（x2 = sp 的 bit 1） | **detected**：状态字 `0x3`（`fault=1`），提前停机（1349 / 993 拍）。这是主机 `fault=1` 路径的第一个真实门级触发 |
+| `rvv_mm-ftprod-s605-0029` | RVV VRF SEU | `u_vrf/…vrf_unit1_reg/q_reg_6_` | SDC（VRF 未保护） |
+
+小样本中没有出现 corrected（随机）、timeout、inject_fail、sim_fail，如实记录；这几类已分别由定向用例覆盖（M4 第 3 节和本节第 2 节）。
+
+**实测墙钟与吞吐**（8 路，`campaign.json`；模型直接复用 Bazel 缓存，preflight 不计）
+
+| | GEMM base | GEMM ftprod | RVV base | RVV ftprod | M4 base / ftprod（参考） |
+|---|---|---|---|---|---|
+| 批次墙钟 | 340.7 s | 524.5 s | 269.0 s | 384.0 s | 305.6 / 395.8 s |
+| **吞吐** | **338 个/h** | **275 个/h** | **428 个/h** | **375 个/h** | 495 / 437 |
+| 平均每故障占用（批次墙钟 / 样本数） | 10.6 s | 13.1 s | 8.4 s | 9.6 s | 7.3 / 8.2 |
+| 每故障进程墙钟 均值（中位） | 77.2 s（75.9） | 97.4 s（95.9） | 59.6 s（61.9） | 72.5 s（72.5） | 52.1 / 60.5 |
+| 其中 trial / 运行阶段 | 33.1 / 31.3 s | 51.7 / 50.7 s | 13.0 / 11.4 s | 17.1 / 16.3 s | 3.9 / 4.5 |
+
+单独运行时 GEMM base 的运行阶段约 20 s、ftprod 约 30 s；8 路并发时变为 31 s、51 s，说明并发下单进程也变慢（M4 时这部分很小）。进程墙钟中 trial 之外的约 40～45 s 是启动排队、daidir 复制和 cocotb 初始化（与 M4 第 5 节同一现象，本轮未排查）。批次只有 32～40 个，首尾不满载，正式批量的吞吐应略高于上表；第 6 节按上表估算，作为偏保守的数字。超时样本会多跑到 3 倍窗口：GEMM ftprod 每个超时约多 100 s，若 2% 的样本超时，总时间约 +4%。
+
+#### 6. 正式抽样方案（待用户选择）
+
+估算用第 5 节实测的每故障占用（GEMM 10.6 / 13.1 s，RVV 8.4 / 9.6 s，8 路），不含超时附加量（建议留 10% 余量）。分层定义见 3.2：每个负载 base 16 层、ftprod 20 层。“RVV 相关层”指 `rvv_veu`、`rvv_vrf`、`other/rest`（RVV 控制在其中）、`ft_self/rvv`，base 6 层、ftprod 8 层。RVV 负载期间 VME 单元空闲，在 VME 各层上跑 RVV 负载只会得到几乎全部 masked，A、B 两档因此不跑。
+
+某层观察到 0 个 SDC 时，真实 SDC 比例的上限（Clopper-Pearson；双侧 95% 即单侧 97.5%；括号内为单侧 95%）：
+
+| 每层样本 n | 50 | 100 | 200 | 400 |
+|---|---|---|---|---|
+| 0 个 SDC 时的上限 | 7.1%（5.8%） | 3.6%（3.0%） | 1.8%（1.5%） | 0.92%（0.75%） |
+| 若真实比例 5%，95% 区间 | [0.5, 13.7]% | [1.6, 11.3]% | [2.4, 9.0]% | [3.1, 7.6]% |
+
+合成到 VME 总体或全核时，面积加权后的上限不超过各层上限的加权平均。例如各受保护层都是 n = 200 且 0 个 SDC，则它们合起来的上限不超过 1.8%。
+
+| 档 | 想回答的论文问题 | 各层样本数 | 总运行量（GEMM + RVV） | 预计墙钟（8 路） |
+|---|---|---|---|---|
+| A 夜间档 | 受保护的 VME 层和 RVV VEU 在 FT 后是否没有 SDC（上限约 7%）；粗粒度的 VME 总体和全核数字 | GEMM：全部层 50；RVV：相关层 50 | 800 + 1 000 + 300 + 400 = **2 500** | **7.8 h** |
+| B 重点档 | 各受保护层的 SDC 降低多少：base 估出比例，ftprod 上 0 个 SDC 时上限 1.8%；FT 自身引入多少 SDC（上限 3.6%）；VME 总体、全核用面积合成（非重点层精度较低） | 受保护层 200（GEMM：`vme_pe` SEU/SET、`vme_read_net` SET、`vme_rs` SEU/SET；RVV：`rvv_veu` SEU/SET）；`ft_self/*` 100；其余 50。RVV 只跑相关层 | 1 550 + 1 950 + 600 + 800 = **4 900** | **15.2 h** |
+| C 全核档 | 在两种负载下都给出全核、VME 总体和每个域的结果，每层上限 1.8% | 两种负载、全部层 200 | 3 200 + 4 000 + 3 200 + 4 000 = **14 400** | **42.2 h** |
+
+（全部层 n = 100、两种负载都跑：7 200 个，21.1 h，介于 B、C 之间。）
+
+**推荐 B 档**。理由：论文的主结论是“受保护域的 SDC 降低多少”，B 把样本集中在承担这一结论的 7 个受保护层，每层达到 n = 200（0 个 SDC 时上限 1.8%；若 base 真实比例 5%，区间 [2.4, 9.0]%，能与 ftprod 区分）；FT 自身层给 n = 100，足以报告试跑中已出现的 done 掩码 SDC 这类负收益；其余层 n = 50 只用于合成 VME 总体和全核，它们大多是未保护域（MT 存储、写网络、VRF、其他），base 与 ftprod 本来就不应有差别。一天内可跑完，比 C 档少约 2/3。如果 B 的结果显示某个受保护层的 base SDC 比例很低（比如低于 2%），再对该层追加样本（按同一规则换种子补抽），比一开始就全面跑 C 档更省。
+
+正式运行建议：每个（负载 × 网表）用不同种子（如 701～704），使两种负载各自独立抽样；分层规则、SET 参数、超时倍数与本次试跑相同；先跑 GEMM 两套网表，再跑 RVV。
+
+#### 7. 回归
+
+与本轮改动对应的回归，代码与 `a2c70151` 相同（回归在提交前的工作树上运行，之后只新增了未被任何测试使用的 `fi_report.py`；`logs/regress_tree.txt`）：
+
+| 回归 | 内容 | 结果 |
+|---|---|---|
+| VCS 门级（`logs/targets_vcs.txt`） | M4：`fi_golden_{base,ftprod}`、`fi_entry_{base,ftprod}`、8 个 `fi_case_*`（`fi_lib` 有重构，M4 路径应不变）；新增：`fi_case_corrected_rvv_mac`、4 个 `fi_golden_<wl>_<cfg>`、`fi_rvvcorr_ftprod`；M3：3 个 `vme_gls_*` | `Executed 21 out of 21 tests: 21 tests pass.`（`--nocache_test_results`） |
+| Verilator | `fi_workload_scan_{base,ftprod}`（RTL 上 9 个形状与 numpy 一致）、`fi_classify_test`、`vme_test`（其 BUILD 有改动） | `Executed 4 out of 4 tests: 4 tests pass.` |
+| M4 列表复现 | `fi_pilot_faults_{base,ftprod}` 和 universe 在新抽样器下重新生成，与 M4 证据逐字节相同 | 一致 |
+
+`hdl/` 和网表未改动，没有重跑全量 RTL 回归。M4 的定向用例在新代码下全部分到原类别；M4 golden 仍为 414 / 420 拍。本机仍没有 linter（yapf3、buildifier），`utils/run_linters.sh` 未运行。
+
+#### 8. 复现命令（内仓根目录）
+
+```bash
+# 负载 RTL 尺寸扫描、门级 golden、RVV 阳性对照、新定向用例
+bazel test --nocache_test_results //tests/cocotb/fi:fi_workload_scan_{base,ftprod}_verilator
+bazel test --config=vcs --test_timeout=36000 --nocache_test_results \
+  //tests/cocotb/fi:fi_golden_{vme_gemm,rvv_mm}_{base,ftprod}_vcs \
+  //tests/cocotb/fi:fi_rvvcorr_ftprod_vcs //tests/cocotb/fi:fi_case_corrected_rvv_mac_vcs
+# 试跑
+bazel build //tests/cocotb/fi:fi_m5trial_faults_{vme_gemm,rvv_mm}_{base,ftprod}
+bazel build --config=vcs //tests/cocotb/fi:fi_trial_{vme_gemm,rvv_mm}_{base,ftprod}_vcs
+python3 tests/cocotb/fi/fi_campaign.py \
+  --runner bazel-bin/tests/cocotb/fi/fi_trial_<wl>_<cfg>_vcs_cocotb_runner.sh \
+  --faults bazel-bin/tests/cocotb/fi/fi_m5trial_faults_<wl>_<cfg>.csv \
+  --out OUT/par8_<wl>_<cfg> --jobs 8 --tmp /dev/shm/fi_work
+python3 tests/cocotb/fi/fi_report.py OUT/par8_* --json summary.json
+# 单个故障：在上面的 fi_campaign 命令中加 --ids <fault_id>
+```
+
+正式批量：在 `fi/BUILD` 中按所选档仿照 `FI_M5_TRIAL` 增加列表 genrule，其余命令相同。按层样本数用 `abec2dc5` 的 `--n-per-stratum`，例如 B 档 GEMM/ftprod：`--per-stratum 50 --n-per-stratum '{"vme_pe:SEU":200,"vme_pe:SET":200,"vme_read_net:SET":200,"vme_rs:SEU":200,"vme_rs:SET":200,"ft_self/vme:SEU":100,"ft_self/vme:SET":100,"ft_self/rvv:SEU":100,"ft_self/rvv:SET":100}'`，已试生成，得到 1 950 个（与第 6 节一致）；RVV 列表对不跑的层给 0。未使用该参数的列表（M4 试点、M5 试跑）重新生成后逐字节不变。
+
+#### 9. 未验证项与待决定事项
+
+**未验证项**
+
+1. 随机样本中还没有出现 corrected、timeout：RVV 和 VME 的 corrected 都只有定向用例；真实的超时只以 M4 的 `detected_and_timeout` 定向用例出现过。
+2. 吞吐来自 32～40 个故障的小批次，正式批量的稳态吞吐、超时比例待实测；8 路以上并发未测。
+3. SET 脉宽敏感性只有方法和小样本，结论要等正式样本。
+4. 本机没有 linter。
+
+**需要用户决定**
+
+1. 正式规模：A / B / C 档（推荐 B）。
+2. 是否采用 3.2 的抽样子层（`--strata m5`，域定义不变）。
+3. FT 自身的 done 掩码 SDC（试跑已出现）：按 06 计划只报告不修复（“已延后：done 掩码保护”）。
+
 ---
 
 ## 已延后的候选（不在 06 范围）
@@ -1027,6 +1282,8 @@ done   # 8 路并行：--jobs 8，输出目录 par8_${c}
 | 06 M2/M3 证据 | `test-data/06-m2m3-gls-b2f62229/`（不入库，见 `INDEX.txt`） |
 | 门级注错框架（M4） | [tests/cocotb/fi/](../coralnpu/tests/cocotb/fi/BUILD)：`fault_sampler.py`、`fi_lib.py`、`fi_classify.py`、`fi_trial.py`、`fi_campaign.py`（内仓 `cc4a6790`） |
 | 06 M4 证据 | `test-data/06-m4-fi-cc4a6790/`（不入库，见 `INDEX.txt`） |
+| M5 负载与准备（M5-prep） | [tests/cocotb/fi/](../coralnpu/tests/cocotb/fi/BUILD)：`vme_gemm_int8.cc`、`fi_workloads.py`、`fi_workload_scan.py`、`fi_report.py`；`fi_trial.py` 的 `fi_rvv_corrected_test`（内仓 `a2c70151`、`abec2dc5`） |
+| 06 M5 准备证据 | `test-data/06-m5-prep/`（不入库，见 `INDEX.txt`） |
 | Z01X SET 实验存档（参考） | `/tmp/z01x_set_probe/` |
 | 05 结项外仓提交 | `3757e81d`（`fault-tolerance-v3-plan/`） |
 | 05 结项内仓提交 | `58325904`（`coralnpu` branch `fault-tolerance-v3`） |
