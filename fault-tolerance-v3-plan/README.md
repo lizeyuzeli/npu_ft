@@ -13,7 +13,7 @@
 | RVV 实现 | [03-rvv-implementation.md](03-rvv-implementation.md) | RVV 冗余比较 + 重放纠错的功能级实现和 RTL 注错验证 | ✅ 完成（M1-M5） |
 | VME 方案 | [04-vme-ft-design.md](04-vme-ft-design.md) | VME 容错的方案讨论、调研、决策记录、交给 05 的输入 | ✅ 完成（R2，2026-11-26） |
 | VME 实现 | [05-vme-implementation.md](05-vme-implementation.md) | VME 容错的功能级实现和 RTL 注错验证 | ✅ 已结项。M1～M5 与 M7 已签收（`58325904`），M6 写入校验与重写延后 |
-| 06 | [06-fi-plan.md](06-fi-plan.md) | 软件可见 FT 失败原因（ft_cause）、综合适配、门级注错 | 🔧 实施中（M1R 完成 `cc975023`，M1 验收被其取代；M2 待完整综合） |
+| 06 | [06-fi-plan.md](06-fi-plan.md) | 软件可见 FT 失败原因（ft_cause）、综合适配、门级注错 | 🔧 实施中（M1R 完成 `cc975023`；M2 完成，网表 `b2f62229`；M3 门级验收已交付 `4a6afe5b`，待签收；M4 未启动） |
 
 ## 文档更新规则
 
@@ -85,3 +85,4 @@
 - 存储层（MT 寄存器）：影子奇偶 / 阵列内奇偶 / 运行校验和三选一，R1 面积数据见 04 附录。
 - LSU trap 卡死修复（改 Lsu.scala）。
 - 综合、功耗、性能实测、网表注错。重点核对 RS 奇偶检查的发射路径时序，以及关闭注错宏后 ROB tag 副本是否保留独立存储。
+  - 06 M2 实测（2026-12-01，`b2f62229`，ffgnp0p88v0c 1 GHz，时序只作参考）：全芯片 base 634,208 µm²，ftprod 667,634 µm²（+5.27%）。VME 实例 `backend/vme` 为 347,511 → 345,485 µm²；VME FT 专属实例（`u_zvt_ft` + RS 增量）10,147 µm²，RVV FT `u_ft` 28,301 µm²。口径说明见 06 M2 实施记录（续）。tag 副本已随 M1R 删除，rob_tag 只存在负载中，门级注错见 06 M3。

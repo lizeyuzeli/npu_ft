@@ -15,6 +15,7 @@
 | M1 | 2026-11-30 | M1 实施记录 |
 | P3 | 2026-11-30 | M2/M3 按用户决定改为 ffgnp0p88v0c 单角、1 GHz 约束，时序只作参考，不作通过条件；DC 由用户在独立终端执行 |
 | P4 | 2026-11-30 | 用户决定：不可纠正错误只做主机上报，删除 FT 专用 trap 注入与相关仲裁/哨兵/tag 副本；M3 的 tag 副本验收改为新网表上的功能验收 |
+| M2/M3 | 2026-12-01 | 完整综合证据（`b2f62229` 两套网表：身份、面积口径、时序与证据边界）；门级仿真入口（`4a6afe5b`）；两套网表无故障运行；生产 FT 网表上 RS `rob_tag` 存储位定向注错，主机读到 `11` |
 
 ## 里程碑概览
 
@@ -24,8 +25,8 @@
 | M1 | `ft_cause` 软件接口 + 验收 | M0 | ✅ `4a4f1c8f`（接口沿用，验收由 M1R 取代） |
 | M1R | 不可纠正错误只上报：删除 FT trap 注入路径 | M1 | ✅ `cc975023` |
 | M1R-2 | 同拍耗尽修复 + 主机轮询验收 | M1R | ✅ `8299339d`、`c1f66512` |
-| M2 | 综合与本地工艺适配 | M1R | 🔧 待综合（RTL 预检 `c1f66512`，目录更名 `b2f62229`） |
-| M3 | 网表冻结：时序检查 + RS 奇偶功能验收 | M2 | |
+| M2 | 综合与本地工艺适配 | M1R | ✅ 网表 `b2f62229`（base / ftprod），门级入口 `4a6afe5b` |
+| M3 | 网表冻结：时序检查 + RS 奇偶功能验收 | M2 | ✅ 已交付，待签收（`4a6afe5b`，建议冻结 `b2f62229` 网表） |
 | M4 | 注错框架试点（VME INT8 matmul） | M3 | |
 | M5 | 正式注错实验 | M4 | |
 
@@ -409,7 +410,7 @@ ELAB_ONLY=1 ./synthesis/vme_core_mini/tsmc12_ft/run_dc.sh ftprod
 - 在无 FT 基线和生产 FT 网表上各跑一次上游 `rvv_core_mini_axi_netlist_test_suite`（[build_defs.bzl:99](tests/cocotb/build_defs.bzl#L99)）中适用于 `VmeCoreMiniAxi` 的基本读写用例。
 
 
-### M2 实施记录（进行中，2026-11-30）
+### M2 实施记录（2026-11-30）
 
 **已完成**：内仓提交 `26f3e8dd`。
 
@@ -425,7 +426,88 @@ ELAB_ONLY=1 ./synthesis/vme_core_mini/tsmc12_ft/run_dc.sh ftprod
 | DC 流程 | [synthesis/vme_core_mini/tsmc12_ft/](../coralnpu/synthesis/vme_core_mini/tsmc12_ft/README.md)：`run_dc.sh base\|ftprod`。两套配置用同一个 `VmeCoreMiniAxi.sv`、同一工艺、同一约束，只有 define 不同。不预加 dont_touch，也不关寄存器合并；`compile_ultra -no_autoungroup`。输出 netlist、ddc、svf、sdc、sdf、面积/时序/功耗/QoR、层次表、FI 候选管脚表（沿用旧工程 `export_fi.tcl`）。`run_info.txt` 记录提交号、RTL 与网表的 SHA256 |
 | 预检（`ELAB_ONLY=1`） | base、ftprod 都 analyze/elaborate/link 通过，各约 6 分钟，无 unresolved。各绑定 5 个 `TS1N12FFCLLULVTA512X128M2SWBSHO`、2 个 `CKLNQD10BWP6T16P96CPD`；ftprod 中 `u_zvt_rs`、`vme/u_zvt_ft`、`u_ft` 都是独立层次 |
 
-**待执行**：用户在独立终端运行两套完整综合（每套约 6 小时）。M1R（`cc975023`）与 M1R 第 2 轮（`8299339d`、`c1f66512`）改动了 FT 的 trap 路径、RS 存储和 RVV 耗尽处理，综合输入已变；`c1f66512` 上 base、ftprod 的 `ELAB_ONLY=1` 预检均通过（见 M1R 第 2 轮）。内仓 `b2f62229` 将综合入口统一为 `synthesis/vme_core_mini/tsmc12_ft/`，沿用上述预检的 RTL 和脚本。完整综合从该目录运行 `./run_dc.sh base` 与 `./run_dc.sh ftprod`。完成后补面积、WNS 和关键路径，再在网表上跑轻量读写套件。
+**完整综合**：用户在物理机上从 `b2f62229` 的 `synthesis/vme_core_mini/tsmc12_ft/` 运行 `./run_dc.sh base` 与 `./run_dc.sh ftprod`（2026-11-30 20:18 起，base 约 9.0 h、ftprod 约 10.0 h，两套 DC 均 exit 0），结果见下面的“M2 实施记录（续）”。
+
+### M2 实施记录（续，2026-12-01）：综合结果与门级入口
+
+**网表身份**（2026-12-01 重算 SHA-256，与 `run_info.txt` 一致）
+
+| 配置 | 网表 | SHA-256 | 宏 |
+|---|---|---|---|
+| base | `runs/base-b2f62229/out/VmeCoreMiniAxi_mapped.v` | `ea2fc8171102d8ada09dbc4cf97869685ef115d5dceeb1bf7b5de4454e6a7c62` | 无 FT 宏 |
+| ftprod | `runs/ftprod-b2f62229/out/VmeCoreMiniAxi_mapped.v` | `e63c7942637bdf94bbdb598fc4e757cc20fa6d41809804edaf417609d23d938b` | `VME_FT_ON VME_FT_RSPAR_ON RVV_FT_ON` |
+
+两套使用同一份 RTL（`VmeCoreMiniAxi.sv` sha256 `39aab5c4…`）、同一工艺角、同一约束。公共宏为 `VLEN_128 ZVE32F_ON ZVT_ON ZVTBF16FMM_ON ZVTI16I32MM_ON TB_SUPPORT USE_TSMC12_FT`，工艺角为标准单元和 SRAM 均 `ffgnp0p88v0c`（0.88 V），约束为 `io_aclk` 1.0 ns，DC 版本 W-2024.09-SP1。两套各有 5 个 `TS1N12FFCLLULVTA512X128M2SWBSHO`、2 个 `CKLNQD10BWP6T16P96CPD`。网表中没有 `assign`，也没有 x/z 常量；SRAM 的 RTSEL/WTSEL 由 TIEL/TIEH 接成 `2'b01`，正是模型检查要求的值。原始网表、ddc、报告、FI 候选点表和 `run_info.txt` 保留在 `runs/` 原处，未改动。
+
+**全芯片面积**（`area.rpt`）
+
+| 项 | base | ftprod | 变化 |
+|---|---|---|---|
+| Total cell area | 634208.336 | 667634.290 | +33425.954（+5.27%） |
+| 组合 | 472891.876 | 492084.566 | +19192.690 |
+| 时序（Noncombinational） | 113408.814 | 127642.078 | +14233.264 |
+| 宏（5 × SRAM） | 47907.646 | 47907.646 | 0 |
+| 单元数 / 时序单元数 | 2437900 / 147041 | 2699692 / 167892 | |
+
+**层次面积**（`area_hierarchy.rpt`，µm²，路径相对 `core/rvvCore/rvvCoreWrapper/core/`；完整表 `synth/area_compare.txt`）
+
+| 实例路径 | base | ftprod | 变化 | 说明 |
+|---|---|---|---|---|
+| `core`（VmeCoreMini） | 579769.3 | 613195.3 | +33425.9（+5.77%） | 顶层增量几乎全在此 |
+| `core/score`（标量核） | 90705.2 | 91158.7 | +453.5（+0.50%） | Chisel 未改，属综合差异 |
+| `…/core`（RvvCore） | 489049.7 | 522019.4 | +32969.7（+6.74%） | |
+| `backend/vme`（zvt） | **347510.8** | **345485.1** | **−2025.7（−0.58%）** | 两套直接对应的 VME 实例 |
+| ├ `vme/u_zvt_ft` | — | 5623.3 | +5623.3 | VME 比较提交（含 dupBuf） |
+| ├ `vme/zvtMt` | 174371.5 | 165707.3 | −8664.2（−4.97%） | 本地组合 139687→130182，见下 |
+| │ └ `zvtMt/mtReg` | 34684.3 | 35525.5 | +841.2 | |
+| ├ `vme/zvtPeArray` | 171505.9 | 171542.6 | +36.8 | 交错发射控制 |
+| └ `vme` 本层 | 5.0 | 987.9 | +982.9 | 写口复用、RS 奇偶对接等胶合逻辑 |
+| `backend/u_zvt_rs` | 4688.7 | 9212.7 | +4524.0（+96.5%） | base 为 `multi_fifo`，ftprod 为 `zvt_ft_rs`（深 12 + 负载奇偶） |
+| `backend/u_ft` | — | 28301.0 | +28301.0 | RVV FT（replay_mem 等） |
+| `…/core/u_ft_cause` | — | 2.2 | +2.2 | 原因码锁存 |
+| RVV 其余 | | | 约 +2.0k | `u_uop_queue` +1398.9、`u_command_queue` +500.3、`u_legal_command_queue` +398.4、`u_rob` +392.5 等 |
+
+**VME 口径**
+- **可直接对应的 VME 层次是 `core/rvvCore/rvvCoreWrapper/core/backend/vme`（模块 `zvt`）**：base 347510.8 µm²，ftprod 345485.1 µm²，−0.58%。它包含 `u_zvt_ft`（VME 时间冗余的比较/提交/回滚，含 dupBuf）、`zvt` 本层的 FT 胶合逻辑和 PE 阵列的交错发射控制。它**不包含** VME 的 RS：`u_zvt_rs` 与 `vme` 平级，挂在 `backend` 下。RVV FT（`backend/u_ft`）和原因码（`u_ft_cause`）也不在其中。
+- 这个口径之所以是负数，是因为 `zvtMt` 少了 8664 µm²。`zvt_mt.sv` 本身没有 FT 宏，但 FT 开启时它的写端口改由 `zvt_ft` 的提交通路与写口复用驱动（[zvt.sv:688-698](../coralnpu/hdl/verilog/rvv/design/Zvt/zvt.sv#L688-L698)）。在 `compile_ultra` 的边界优化下，zvtMt 本层组合面积从 139687 降到 130182。这是 FT 改变驱动方式带来的综合结果，不能计为 FT 模块面积，也不能当作 FT 的“负开销”。
+- 并列给出三个口径供引用：
+  - `vme`：−2025.7（−0.58%）；
+  - `vme` + `u_zvt_rs`（VME 与其 RS）：352199.4 → 354697.8，+2498.3（+0.71%）；
+  - `vme` 去掉 `zvtMt`：173139.3 → 179777.8，+6638.5（+3.83%）。
+- FT 专属实例的面积：`u_zvt_ft` 5623.3，`u_zvt_rs` 增量 4524.0，二者合计 10147.3，约占 base `vme` 的 2.9%、base 全芯片的 1.6%。RVV FT `u_ft` 为 28301.0，约占 base 全芯片的 4.5%。
+- 不能把顶层 +5.27% 直接归到 VME：其中 RVV FT 约 +30.3k（`u_ft` 加 RVV 队列/ROB 加宽），VME 侧 +10.1k（FT 专属实例），标量核 +0.45k 是综合差异，`zvtMt` −8.7k 来自驱动差异。README 里 618,024 / 343,000 µm² 这两个旧基数来自 FT 之前的旧工程，本次的 base 实测值是 634,208 / 347,511 µm²。
+
+**时序**（只作本次综合的参考，不作全芯片 1 GHz 签核依据）
+
+| 项 | base | ftprod |
+|---|---|---|
+| 约束 | 只有 `create_clock -period 1.0 [get_ports io_aclk]`；没有 IO 延迟、时钟不确定度和输入驱动/输出负载，理想时钟，ZeroWireload | 同左 |
+| 已约束路径 WNS / TNS / 违例路径 | 0.00 / 0.00 / 0 | 0.00 / 0.00 / 0 |
+| hold | 0.00 / 0.00 / 0 | 0.00 / 0.00 / 0 |
+| 关键路径（QoR） | 1.00 ns，61 级 | 0.99 ns，65 级 |
+| 最差路径（timing.rpt 第 1 条） | `backend/u_lsu_rs/u_rptr_reg/q_reg_1_` → `score/lsu/slot/state_cells_62_rowAddr_reg_27_`，到达 0.99 ns，setup 0.01，slack 0.00 | `vme/zvtPeArray/peBlkID_1__peBlock/adderRow_1__adderCol_5__…/u_handshake/…valid_reg` → 同一 adder 的 `u_float_lane/…mid_reg/q_reg_sticky_msb_`，到达 0.99 ns，slack 0.00 |
+| 前 10 条路径的分布 | 2 条 RVV LSU RS → 标量 LSU，8 条 VME PE 浮点乘/加 | 3 条 RVV LSU RS → 标量 LSU，7 条 VME PE 浮点加；**没有一条经过 `u_zvt_ft`、`u_zvt_rs` 或 `u_ft`** |
+| 未约束端点（`check_timing`） | 427（输出端口 418；内部 9 个：`cg/u_cg/TE`、`rst_sync/icg/u_cg/TE`、4 个 `rst_delay_reg` 的 CDN、3 个 irq 寄存器 D） | 同左（两套清单完全相同） |
+| 最大电容违例 | 22 条网络 | 17 条网络 |
+| 最大转换时间违例 | 0 | 0 |
+
+**ft_pass 与 RS 奇偶发射路径的证据边界**：`timing.rpt` 用 `report_timing -nworst 10 -max_paths 10` 生成，只保留全设计最差的 10 条路径，因此不能单独给出这两条路径的 slack 和级数。现有报告能支持的结论是：
+- 两者都是 `clk` 组内的寄存器到寄存器路径。起点是 `u_zvt_ft` / `u_zvt_rs` 的寄存器，经发射视图读取、奇偶校验和 `issue_go`/`par_trap`，终点在 PE 阵列、`u_zvt_ft`、RS 指针等内部寄存器。
+- 两者都不在 `check_timing` 列出的 9 个内部未约束端点中，所以都受约束。
+- QoR 显示该组 0 条违例路径，所以它们在本次 ff 角、理想时钟、零线载的条件下 slack ≥ 0。
+- 它们没有出现在最差 10 条中，但这只说明它们不比 slack 0.00 的路径更差，并不给出具体裕量。
+
+如需具体数值，可在 DC 中 `read_ddc` 已有的 `VmeCoreMiniAxi_mapped.ddc`，再对 `u_zvt_rs/issue_go*`、`par_trap`、`u_zvt_ft/ft_pass_o` 做 `report_timing -through`。这只是读取 ddc 出报告，不需要重新综合，但本轮没有执行。
+
+**功耗**（`power.rpt`，DC 默认翻转率的零延迟估计，只作参考）：base 动态 1.2801 W、漏电 414.9 µW；ftprod 动态 1.3119 W（+2.5%）、漏电 431.1 µW（+3.9%）。
+
+**门级仿真入口**（内仓 `4a6afe5b`，见 M3 实施记录）：两份网表都在零延迟 VCS 上通过主机读写和官方 `vme_matmul_int8_test`。M2 的通过条件因此全部满足：
+- 无 error、无 unresolved；
+- 宏与 VCS 模型匹配（`.db` 与 Verilog 同为 130b 系列，并开启管脚检查跑通）；
+- SRAM 实例数为 5 × 512，与 RTL 统计一致；
+- SRAM 读写验收（11-30 `sram_check`，以及本轮在网表上写满并读回全部行）；
+- 上游基本读写用例：上游 `core_mini_axi_basic_write_read_memory` 的前三项（字读写、48 B burst 加非对齐读、非对齐写）逐条照做。它后半段按 13 种 AXI 尺寸遍历全部 TCM 的部分，改为一次写满 ITCM/DTCM 全部行再读回，另加 10 处带 strobe 的部分写。这是对上游用例的取舍，没有原样整段运行。
+
 ---
 
 ## M3 · 网表冻结：时序检查 + RS 奇偶功能验收
@@ -447,9 +529,112 @@ ELAB_ONLY=1 ./synthesis/vme_core_mini/tsmc12_ft/run_dc.sh ftprod
 - 网表仿真（同 M2 轻量套件）在生产 FT 网表上通过；
 - 负载 tag 位翻转的定向用例：坏表项不发射、不提交、不退休，主机读到 `ft_cause=3`。
 
-第 4 项（负载 tag 位翻转 → 主机读到 11）是后续门级验收，本轮只是定义，**没有通过**。
+第 4 项（负载 tag 位翻转 → 主机读到 11）在 P4 时只是定义；2026-12-01 已在冻结的生产 FT 网表上执行，见下面的实施记录。
 
 冻结后，RTL 不再为注错数据修改；只有签收阶段发现的结构性问题才重开。
+
+### M3 实施记录（2026-12-01）
+
+内仓 `4a6afe5b`（单个提交），网表 `b2f62229`（SHA-256 见 M2 实施记录续），证据 `test-data/06-m2m3-gls-b2f62229/`（不入库，见 `INDEX.txt`）。
+
+**门级仿真设施**（全部复用现有 Bazel/VCS/cocotb/coralflow，只新增文件）
+
+| 项 | 内容 |
+|---|---|
+| 网表入口 | [synthesis/vme_core_mini/tsmc12_ft/BUILD](../coralnpu/synthesis/vme_core_mini/tsmc12_ft/BUILD)：genrule 先校验 SHA-256 等于冻结值，再把网表复制进 bazel-bin；校验不符则构建失败 |
+| 模型 | [tests/cocotb/fi/BUILD](../coralnpu/tests/cocotb/fi/BUILD)：`vme_gls_{base,ftprod}_model`（`vcs_cocotb_model`，顶层普通 `VmeCoreMiniAxi`）。链接本机 `tcbn12ffcllbwp6t16p96cpd.v`（120a 标准单元 Verilog）和 `ts1n12ffcllulvta512x128m2swbsho_130b.v`（唯一用到的 SRAM 宏，`-v` 方式）。零延迟（`+nospecify +notimingcheck`），`TSMC_CM_UNIT_DELAY`（SRAM 功能模式，Q 延迟 1 ps，避免与采样触发器竞争）。**未定义** `TSMC_NO_TESTPINS_DEFAULT_VALUE_CHECK`，即 SRAM 管脚检查开启。`+vcs+initreg+random` 编译、`+vcs+initreg+0` 运行，无复位触发器从 0 起步（同上游 netlist 流程）。`-debug_region=cell+lib` 让 VPI 能读写库单元内部节点。去掉 `-kdb`。两个模型各编译约 7.7 min |
+| 测试 | `coralflow_test(targets=["vcs"], vcs_model=…)`，测试模块 [tests/cocotb/fi/vme_gls_bench.py](../coralnpu/tests/cocotb/fi/vme_gls_bench.py)。程序经 AXI 前门加载（`COCOTB_USE_FRONTDOOR=1`）：DPI 后门只能写 RTL 的 SRAM，写不到网表里的 SRAM 宏。日志中 “Backdoor loading” 出现 0 次 |
+| 复用的已有入口 | `vme_test:vme_matmul_test`、`vme_test:vme_ft_overlap_test` 两个 ELF，`vme_test_bench.py`、`vme_ft_overlap_bench.py`（经 importlib 载入，不注册它们自己的测试）。[vme_test/BUILD](../coralnpu/tests/cocotb/vme_test/BUILD) 只加了这 5 个对象对 `//tests/cocotb/fi` 的可见性 |
+
+**命令**（内仓根目录）
+```bash
+bazel test --config=vcs --test_timeout=36000 --nocache_test_results \
+  //tests/cocotb/fi:vme_gls_base_vcs //tests/cocotb/fi:vme_gls_ftprod_vcs \
+  //tests/cocotb/fi:vme_gls_ftprod_rspar_vcs
+```
+`4a6afe5b` 上的结果：`Executed 3 out of 3 tests: 3 tests pass.`，墙钟 base 41.0 s、ftprod 51.4 s、rspar 35.3 s。三份日志中 SRAM 模型和单元模型都没有 Error 行，只有一条与网表无关的 cocotb DeprecationWarning（`task.kill()`）。
+
+#### 1. 两份网表的无故障运行
+
+| 项 | base | ftprod |
+|---|---|---|
+| 复位后状态字 `+0x8` | `0x0`，ft_cause=00 | `0x0`，ft_cause=00 |
+| 上游 `core_mini_axi_basic_write_read_memory` 前三项 | 通过 | 通过 |
+| ITCM 8 KB / DTCM 32 KB 写满随机数据后读回（覆盖 5 个宏的每一行） | 0 / 0 字节不符 | 0 / 0 字节不符 |
+| 10 处 3 字节 strobe 写（每个 8 KB 段的首行和末行，偏移 +5） | 邻近字节不变 | 邻近字节不变 |
+| `vme_matmul_int8_test`（官方用例原样调用，6 个用例），每个用例都把 `mm_out` 经 AXI 读回，与同一个 numpy 参考 `_int_matmul_ref` 比较 | 6/6 全等 | 6/6 全等 |
+| 每个用例停机后、下一次核复位前读 `+0x8` | 6 次都是 `0x1`：halted=1、fault=0、ft_cause=00 | 同左 |
+| 停机周期（6 个用例） | 415/515/514/513/529/529 | 421/521/520/516/534/535 |
+
+没有出现 X、超时或结果不符。ftprod 每个用例比 base 多 3～6 个周期，来自 VME 时间冗余带来的退休延迟。
+
+#### 2. 生产 FT 网表上的 RS `rob_tag` 定向注错（`gls_rspar_rob_tag_flip_test`）
+
+**负载**：`vme_ft_overlap_test` 的 `ov_pair_diff`（`vtmmu mt0`；`vtmmu mt4`），16×16、tk=4、seed 98，与 RTL 用例 `vme_ft_inj_rs_tag_par` 相同。
+
+**做法**：同一个测试里先做一次无故障运行，再做一次注错运行。两次都按“推入序号”（程序进入 RS 的顺序）跟踪表项，每拍在下降沿后的 ReadOnly 阶段采样 RS 端口和读写指针、`off`、`entry_count` 触发器，以及 `zvt_ft` 和 `u_ft_cause` 的端口。
+
+**目标**：第 2 条 matmul（insn1）的 lane 0 表项，由无故障运行中第 2 个 PE 发射事件确定：推入序号 132，RS 表项 0，`rob_tag`=5。
+
+**实例与位**：`core/rvvCore/rvvCoreWrapper/core/backend/u_zvt_rs/mem_reg_0__rob_tag__0_`，单元为 `DFCNQD1BWP6T16P96CPD`。它就是负载 `ZVT_RS_t.rob_tag[0]`（负载 bit 336，奇偶组 10），在 ftprod FI 候选表中列为 `sequential`，48 个 rob_tag 触发器（12 表项 × 4 位）都在表中。
+
+**注入方式**：在该单元 UDP `tsmc_dff` 的输出 `Q_buf` 上做一次 VPI 立即写（`Immediate`），把 1 改成 0。`Q_buf` 就是触发器的存储状态，`Q = buf(Q_buf)`。注入不用 force/release，也不碰 Q 端口。翻转后的状态由该触发器自身的保持通路（D = 经多路器回送的 Q）在之后每个时钟沿重新锁存，下面第 ② 项的逐拍记录可以证明这一点。
+
+**时间**：
+
+| 事件 | 无故障运行 | 注错运行 |
+|---|---|---|
+| 目标表项被推入（采样 415，在其后的上升沿写入） | 采样 415（本次运行的 1748.125 ns） | 采样 415（4176.875 ns），推入序列前 133 项与无故障运行逐项一致 |
+| 注入 | — | **4178.125 ns**（采样 416 的下降沿）。这是写入沿（4177.5 ns）之后的第一个下降沿；注入前 Q_buf=Q=D=1、CDN=1，表项尚未发射 |
+| 目标表项进入发射视图（off=4，lane 0） | 采样 424 | 采样 424 |
+| 目标表项发射（iss） | 采样 431 → 其后的上升沿；换算到注错运行的时间轴为 4197.5 ns，比注入点晚约 19 ns；推入到发射共 16 拍 | 不发生 |
+
+**验收证据**
+
+① **无故障运行可以正常发射并完成**：
+- 两条 matmul 依次发射（iss：序号 128 在采样 423，序号 132 在采样 431）；
+- `zvt_ft` 各有 2 次 g0p0、2 次 `ft_pass`，RS 分两次释放 [128..131] 和 [132..135]；
+- 核在 749 拍停机，`+0x8`=`0x1`（ft_cause=00）；
+- `ov_out[0]`（mt0）和 `ov_out[1]`（mt4）与 numpy 参考比较均为 0 个元素不符；
+- 目标表项在视图中的 8 个采样里，读出的 `rob_tag[0]`=1，`issue_go`=1，没有一次被拦。
+
+② **存储位确实被改变，奇偶检查读到的是改变后的值**：
+- 注入后，从采样 416 到 741 的全部 326 个采样中，`Q_buf`=`Q`=`D`=0、CDN=1。也就是说，触发器在 325 个时钟沿上都由自己的 D 端重新锁存了翻转值，其间没有任何 force；表项也没有再被写入。
+- 目标表项在视图中的 318 个采样里，RS 输出 `issue_data` lane 0 的 `rob_tag[0]` 读出值都是 0。这个视图读数正是 RS 内奇偶校验的输入（`par_syn = gen_par(issue_data) ^ par_mem`）。
+- 网表中 `par_err`、`par_blk` 端口在模块外无负载，DC 没有保留它们的驱动（仿真读到 Z）。奇偶结果离开 RS 只有 `issue_go`（= `issue_vld & ~par_blk`）和 `par_trap` 两条路，因此用这两个信号作判据：这 318 个采样中 `issue_vld[0]`=1，`issue_go[0]`=0。
+
+③ **受影响的表项被阻止发射，其他合法操作照常进行**：
+- 注错运行中，序号 132 及其后任何序号都没有出现 iss 或 misc_pop。`zvt_ft` 全程只有 1 次 g0p0 和 1 次 `ft_pass`（无故障运行为各 2 次）。
+- 较老的 insn0（序号 128，mt0）在注入之后照常运行：采样 423 发射，采样 432 `ft_pass`，RS 释放 [128..131]。
+- 所有被拦的采样中，lane 0 都是序号 132，没有任何其他表项被拦。
+
+④ **主机经 AXI 读到 `ft_cause=11`，记为 DETECTED**：
+- insn1 较新时（off=4）只被拦、不上报，共 9 拍（采样 424～432）。
+- insn0 释放后，off=0、lane 0 为序号 132，`par_trap`=1（采样 433 起）。
+- 采样 434：`zvt_ft.ft_err_o`=1、`ft_err_rspar_o`=1，`u_ft_cause` 的 `vme_err_i`=`vme_rspar_i`=1。
+- 采样 435 起 `ft_cause_o`=`11`。
+- 主机在 `execute_from` 之后每 10 拍经 AXI 读一次 `+0x8`，首次读到非零值为 `0x0000000c`（halted=0、fault=0、ft_cause=11），时间 4208.750 ns，判 DETECTED；300 拍后再读仍是 `0xc`。
+- 没有等待 halted、handler 或任何 trace。内部信号只用于解释机制。
+
+原始数据：`testlogs/vme_gls_ftprod_rspar_vcs/test.log`，`test.outputs/rs_events_{ref,inj}.log`（逐拍活动）和 `rs_target_track.log`（目标触发器及视图的逐拍记录）。
+
+**调试过程**（日志在 `debug/`，问题都在 bench 侧，网表和 RTL 均未改动）
+- 第 1 次运行：监视器读了 `zvt_ft.iss_tag_i/iss_tile_i`，得到 X。这两个端口和 `pass_tile_o` 在 RTL 中只供仿真 trace 使用，网表里它们接的是 DC 生成的悬空网。改为只统计 `iss_g0_i`/`ft_pass_o` 的次数，指令身份由 RS 视图的推入序号和读出的 rob_tag 确定。
+- 第 2 次运行：注入、阻断和 `ft_cause=11` 都已成立，但判据用了 `par_err`，而它在网表中是 Z（无负载、未驱动）。改用 `issue_vld/issue_go/par_trap`。`issue_vld[3:1]` 同样无负载、未被驱动，只有 lane 0 被使用。
+
+**对 M4 的提示**：上述 `par_err`、`par_blk`、`issue_vld[3:1]`、`iss_tag_i` 等端口在网表中没有驱动单元或负载。按单元抽样的故障列表不会选到它们，但分类器和监视器不能依赖这些端口。
+
+#### 3. M3 各项结论
+
+| 要核查的项 / 通过条件 | 结论 |
+|---|---|
+| 1 GHz 下 WNS ≥ 0 | 满足：两套 WNS/TNS 均为 0/0。条件是 ffgnp0p88v0c、理想时钟、零线载、无 IO 约束，并存在 22/17 条最大电容违例。只作参考，不代表全芯片签核（P3） |
+| `ft_pass` 路径、RS 奇偶发射路径时序 | 受约束，且在 0 违例的组内，没有进入全设计最差 10 条路径。具体 slack 未报告，证据边界见 M2 实施记录（续） |
+| `rob_tag` 属于负载、由负载奇偶覆盖 | 成立：网表中只有 `mem_reg_<j>__rob_tag__<b>_` 这一份存储，没有独立的 tag 副本；翻转它被负载奇偶检出 |
+| 网表仿真轻量套件在生产 FT 网表上通过 | 通过（第 1 节） |
+| 负载 tag 位翻转：不发射、不提交，主机读到 11 | 通过（第 2 节）：没有 iss，没有 `ft_pass`（不提交），RS 不释放，主机读到 `11`。“不退休”没有单独监视 ROB 退休口；核未停机、目标指令也没有提交，与不退休一致 |
+
+**M3 是否冻结**：建议冻结 `b2f62229` 的两份网表，作为 M4/M5 的注错对象。门级 RS 奇偶检测在网表上成立，未发现需要修改生产 RTL、替换网表或重新综合的问题。时序项按 P3 只作参考；如需 `ft_pass` 和 RS 奇偶路径的具体裕量，可以在不重综合的前提下读取 ddc 补报告。待用户签收。
 
 ---
 
@@ -598,7 +783,10 @@ ELAB_ONLY=1 ./synthesis/vme_core_mini/tsmc12_ft/run_dc.sh ftprod
 | SRAM 适配（工艺宏分支） | [hdl/verilog/Sram.v](hdl/verilog/Sram.v) |
 | 旧综合工程（参考脚本和约束） | `/home/lizeyu/eng/coral/synthesis/VmeCoreMiniAxi_fi/syn/` |
 | 本地 SRAM 库 | `/home/tools/tech_lib/tsmc12/mc/tsn12ffcllspsram_20131200_130b/` |
-| 本地标准单元库 | `/home/tools/tech_lib/tsmc12/`（VCS 模型和 Liberty 路径待综合阶段核实） |
+| 本地标准单元库 | `/home/tools/tech_lib/tsmc12/std/tcbn12ffcllbwp6t16p96cpd_120a/`（Verilog：`…_vlg/TSMCHOME/digital/Front_End/verilog/tcbn12ffcllbwp6t16p96cpd_120a/tcbn12ffcllbwp6t16p96cpd.v`；`.db`：`…/NLDM/…/tcbn12ffcllbwp6t16p96cpdffgnp0p88v0c.db`） |
+| 冻结网表（本机） | `coralnpu/synthesis/vme_core_mini/tsmc12_ft/runs/{base,ftprod}-b2f62229/`，Bazel 入口 [synthesis/vme_core_mini/tsmc12_ft/BUILD](../coralnpu/synthesis/vme_core_mini/tsmc12_ft/BUILD) |
+| 门级仿真 | [tests/cocotb/fi/BUILD](../coralnpu/tests/cocotb/fi/BUILD)、[vme_gls_bench.py](../coralnpu/tests/cocotb/fi/vme_gls_bench.py)（内仓 `4a6afe5b`） |
+| 06 M2/M3 证据 | `test-data/06-m2m3-gls-b2f62229/`（不入库，见 `INDEX.txt`） |
 | Z01X SET 实验存档（参考） | `/tmp/z01x_set_probe/` |
 | 05 结项外仓提交 | `3757e81d`（`fault-tolerance-v3-plan/`） |
 | 05 结项内仓提交 | `58325904`（`coralnpu` branch `fault-tolerance-v3`） |
