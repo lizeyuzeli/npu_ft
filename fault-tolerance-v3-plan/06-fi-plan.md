@@ -16,6 +16,7 @@
 | P3 | 2026-11-30 | M2/M3 按用户决定改为 ffgnp0p88v0c 单角、1 GHz 约束，时序只作参考，不作通过条件；DC 由用户在独立终端执行 |
 | P4 | 2026-11-30 | 用户决定：不可纠正错误只做主机上报，删除 FT 专用 trap 注入与相关仲裁/哨兵/tag 副本；M3 的 tag 副本验收改为新网表上的功能验收 |
 | M2/M3 | 2026-12-01 | 完整综合证据（`b2f62229` 两套网表：身份、面积口径、时序与证据边界）；门级仿真入口（`4a6afe5b`）；两套网表无故障运行；生产 FT 网表上 RS `rob_tag` 存储位定向注错，主机读到 `11` |
+| M4 | 2026-12-01 | 门级注错框架与试点（`cc4a6790`）：入口验证（实测仿真时钟 1250 ps、精度 1 ps；SEU 改为翻转 UDP 状态，并加 `Q_buf` 网络写入的负对照；SET 成对对照）、7 类分类器定向用例、两套网表 90 个故障的固定种子试点、吞吐与 M5 规模估算、全量回归 |
 
 ## 里程碑概览
 
@@ -26,8 +27,8 @@
 | M1R | 不可纠正错误只上报：删除 FT trap 注入路径 | M1 | ✅ `cc975023` |
 | M1R-2 | 同拍耗尽修复 + 主机轮询验收 | M1R | ✅ `8299339d`、`c1f66512` |
 | M2 | 综合与本地工艺适配 | M1R | ✅ 网表 `b2f62229`（base / ftprod），门级入口 `4a6afe5b` |
-| M3 | 网表冻结：时序检查 + RS 奇偶功能验收 | M2 | ✅ 已交付，待签收（`4a6afe5b`，建议冻结 `b2f62229` 网表） |
-| M4 | 注错框架试点（VME INT8 matmul） | M3 | |
+| M3 | 网表冻结：时序检查 + RS 奇偶功能验收 | M2 | ✅ 已签收（`4a6afe5b`，`b2f62229` 网表冻结） |
+| M4 | 注错框架试点（VME INT8 matmul） | M3 | ✅ 已交付，待签收（`cc4a6790`） |
 | M5 | 正式注错实验 | M4 | |
 
 ---
@@ -682,6 +683,243 @@ bazel test --config=vcs --test_timeout=36000 --nocache_test_results \
 - 结果 CSV 含故障 ID、域、单元、故障类型、时间、相位/脉宽、分类及原始依据（ft_cause、fault、超时、输出比对）；
 - 框架只新增文件和目标，全量 RTL 回归（Verilator + VCS）在同一代码下通过。
 
+### M4 实施记录（2026-12-01）
+
+**结论：M4 的框架和试点已完成，待签收。** 入口验证 1～5、8 个分类器定向用例、分类器单元测试都通过。base 和 ftprod 两套网表上的固定种子随机试点（共 90 个故障，SEU 和 SET 都有）已跑完，串行与 8 路并行两次运行逐故障结果一致。全量 RTL 回归通过（第 6 节）。生产 RTL、冻结网表和综合都没有改动，也没有另起 Z01X 流程。
+
+| 项 | 值 |
+|---|---|
+| 内仓提交 | `cc4a6790`（基于 `4a6afe5b`，只在 `tests/cocotb/fi/` 下新增文件、扩充 BUILD） |
+| 网表 | `b2f62229` 冻结网表，SHA-256 由 genrule 校验（base `ea2fc817…`、ftprod `e63c7942…`） |
+| 证据 | `test-data/06-m4-fi-cc4a6790/`（不入库，见 `INDEX.txt`） |
+
+#### 1. 框架
+
+| 文件 | 作用 |
+|---|---|
+| `fault_sampler.py` | 解析网表和标准单元 Liberty（`tcbn12ffcllbwp6t16p96cpdffgnp0p88v0c.lib`，与综合用的 .db 同角），把每个标准单元按实例路径划入一个 06 域，在“域 × 类别”分层内按 Liberty 面积加权抽样（有放回）：触发器 → SEU，组合单元 → SET（在该单元的输出管脚里均匀选一个）。故障时间在无故障窗口内均匀抽取；SET 另抽起始偏移和脉宽，起点和终点都不落在时钟沿上 |
+| `fi_lib.py` | 单个故障 trial：注入器、主机状态轮询、FT 纠正事件监视、输出比对 |
+| `fi_classify.py` | 7 类结果的纯函数分类器（输入原始记录，不依赖仿真器） |
+| `fi_trial.py` | cocotb 测试：`fi_golden_test`、`fi_trial_test`（故障来自 `$FI_FAULT`，或定向用例 `+FI_CASE`）、`fi_seu_entry_test`、`fi_set_pair_test` |
+| `fi_campaign.py` | 读故障列表，每个故障起一个独立仿真进程，写结果 CSV |
+| `fi_classify_test.py` | 分类器单元测试（构造的原始记录，9 组） |
+| BUILD | `fi_golden_<cfg>_vcs`、`fi_trial_<cfg>_vcs`、`fi_entry_<cfg>_vcs`、8 个 `fi_case_<name>_vcs`、`fi_classify_test`、`fault_sampler`、`fi_pilot_faults_<cfg>`（genrule） |
+
+**复用的已有设施**：M3 的两个 VCS 门级模型（`vme_gls_{base,ftprod}_model`，同一编译命令）、网表 SHA-256 校验 genrule、coralflow fixture 和 AXI 前门加载、主机状态字 `+0x8`。M3 的三个目标（`vme_gls_*`）保留未改，本轮在 `cc4a6790` 上重跑通过。
+
+**模型编译一次，故障之间不共享仿真状态**：每份网表的 simv 由 Bazel 编译一次并缓存。`fi_campaign.py` 为每个故障启动一个新的 simv 进程（使用 Bazel 生成的 runner，在私有的 runfiles 镜像目录中运行，并行进程互不共享 `sim_build`），所以每个样本都从同一个时间 0 初态开始（`+vcs+initreg+0`、复位、AXI 加载 ELF 和操作数）。为防止误用旧产物，driver 启动时检查 runner 的 runfiles 中三个 trial 模块与源码一致，再跑一次无故障 preflight；只有停机周期数、输出、状态字都与故障列表的窗口一致才继续。
+
+**试点负载**：官方 `vme_matmul_int8_test` 的第一个用例（`vtmmu_mt0`，16×16，tk=3，vtzero 初始化，操作数取自官方用例的 rng 种子 42）。做法是原样调用官方测试函数，只替换 `run_to_halt`，在第一个用例比对完成后停止。窗口为从 `execute_from` 返回后的第一个上升沿（第 0 拍）到 `io_halted` 出现：base 414 拍，ftprod 420 拍（由 `fi_golden_test` 实测）。超时预算取 3 × 无故障周期（base 1242 拍，ftprod 1260 拍）。
+
+**原始判据**（每个故障都写入 `raw/<id>.json` 和 `results.csv`）
+
+| 判据 | 来源 |
+|---|---|
+| 检测 | 主机每 20 拍经 AXI 读一次 `+0x8`，运行结束后再读一次。任何一次读到 `fault=1` 或 `ft_cause≠0` 即满足检测，与是否 halted 无关。保留首次读到的周期和原值 |
+| 超时 | 预算内未出现 `io_halted` |
+| 输出 | 运行结束后经 AXI 读回 `mm_out`，与官方 numpy 参考逐元素比较。核卡死、读不回时记为不可读 |
+| 纠正事件（仅 ftprod） | VME：`zvt_ft.rollback_o` 脉冲，且前一拍 `state==FT_DRAIN`，即检查失败、还有重试次数、发生了回滚。RVV：`rvv_backend_ft` 中某表项 `retry` 加 1，同时 `pend` 变为 2，即失配后重放两份。`zvt_ft.ft_mismatch_o` 在网表中没有负载（DC 未保留驱动），所以不使用 |
+| 注入生效 | SEU：注入后 `Q_buf` 和输出管脚都变成翻转值。SET：force 期间节点为反值（起点读一次，release 前再读一次） |
+
+**分类顺序**（`fi_classify.py`）：仿真未完成 → `sim_fail`；注入未生效 → `inject_fail`（不算屏蔽）；主机检测 → `detected`，若同时超时，另置 `detected_and_timeout`；否则超时 → `timeout`；停机但输出读不回 → `timeout`；输出不符 → `sdc`；输出相符且观测到纠正事件 → `corrected`；否则 → `masked`。纠正事件不能掩盖错误输出（有纠正事件但输出不符仍记 `sdc`）。
+
+#### 2. 入口验证
+
+**仿真时钟实测**（`fi_golden_test` 测量相邻上升沿）：周期 **1250 ps**（800 MHz），所有沿间隔偏差 0 ps。仿真精度 **1 ps**（`timescale 1ns/1ps`，cocotb `get_precision()` = −12）。时钟来自 coralflow fixture 的 `clock_ns=1.25`，不是综合约束的 1 GHz。下面的相位和脉宽都以 1250 ps 为准，时钟沿位于 t₀ + k·625 ps。
+
+| # | 内容 | base | ftprod |
+|---|---|---|---|
+| 1 | 无故障 golden：输出与 numpy 参考相等，状态字 `0x1`，无检测、无纠正事件 | 414 拍，0 个元素不符 | 420 拍，0 个元素不符 |
+| 2 | SEU（`fi_seu_entry_test`） | 通过 | 通过 |
+| 3、4 | SET release 及相位/脉宽成对对照（`fi_set_pair_test`） | 通过 | 通过 |
+| 5 | 每故障耗时 | 见第 5 节 | 同左 |
+
+**SEU 的实现与证据**
+
+- **实现**：触发器存储状态是单元内顺序 UDP `tsmc_dff` 的状态，输出为 `Q_buf`，`Q = buf/not(Q_buf)`。注入时，在单元**私有**的异步清零或置位网络上 force 0 并保持 1 ps，然后 release：清零用 `CDN_i`（带 CDN 管脚的单元）或内部上拉 `CDN`，置位用 `SDN_i` 或内部上拉 `SDN`。release 时出现的上升沿被 UDP 忽略，所以 UDP 状态保持翻转值，事后也没有任何信号处于 force 状态。不使用单元的 CDN 端口，因为它与其他触发器共用复位网络。注入时刻为第 c 拍上升沿后的下降沿（偏移 625 ps）。
+- **每个 SEU 都检查自然演化**：之后 4 拍，若该触发器自己的 CP 出现上升沿（CP 可能是门控时钟），`Q_buf` 必须等于沿前的 D；若没有上升沿，`Q_buf` 必须保持。
+- **发现并修正 `Q_buf` 网络写入的问题**：最初按 M3 的做法，用 VPI 立即写 `Q_buf`。该写入只改网络，不改 UDP 内部状态。之后如果 UDP 算出的下一状态等于它旧的内部状态，就不会产生输出变化事件，写入值会一直留在网络上，甚至跨过加载沿。在早期试点（`explore/pilot_qbuf_deposit_aeafb4b1/`）中，`base-s604-0002`（PE 握手 `valid_reg`，DFCNQD4）就出现了这种情况：CP 连续 4 次上升，D=0，`Q_buf` 一直停在 1。注入方法据此改为上面的 UDP 状态翻转，并在入口用例里加了负对照。M3 rob_tag 用例的结论不受影响：该 RS 表项处于保持通路（D=Q），注入后的第一个沿 UDP 就锁存了翻转后的值，此后的存储状态确实是翻转值（M3 记录了 325 拍 `Q_buf=Q=D=0`）。
+
+| 部分 | 内容（base / ftprod） | 结果 |
+|---|---|---|
+| ① 保持中翻转 | PE 加法器输出寄存器 `…/adderRow_0__adderCol_0__…/output_reg/q_reg_result__0_`。第 103 / 105 拍下降沿翻转（经 `SDN`）。翻转前 40 个探针与无故障运行逐拍相同 | `Q_buf` 和 `Q` 0→1。之后 102 / 100 个沿上 e=0、D=Q=1，由保持通路重新锁存。第 205 拍 e=1 加载新 d=0，第 206 拍 Q=0，与无故障运行相同。运行结果 masked |
+| ② 下一个沿必须撤销 | 同一寄存器，第 205 拍（e=1，d 等于当前值 0）下降沿翻转 | UDP 状态方法：第 206 个沿 CP 上升、D=0，`Q_buf` 1→0，回到无故障轨迹，结果 masked。**负对照**（只写 `Q_buf` 网络）：同一个沿后 `Q_buf` 仍为 1，被判为 SDC |
+
+**SET 的实现与证据**
+
+- **实现**：在第 c 拍上升沿后 offset ps 处，对单元输出管脚施加 `Force(反值)`；width ps 后 `Release`。每次都记录：force 起点的节点值，以及按 Liberty `function` 用当时输入算出的驱动值（两者应相等）；force 期间的值（起点和 release 前各读一次）；release 后的节点值，以及按当时输入重新计算的驱动值（两者应相等）；脉冲区间内实际经过的时钟沿数。
+- **节点**：PE 加法器输出寄存器第 1 位的 D 输入，即 AO22D1 的 Z（base `U38`，ftprod `U33`），`Z = (A1 A2) + (B1 B2)`，其中 A1 = e、A2 = d、B1 = ~e、B2 = q。下游寄存器 `q_reg_result__1_` 的 D 就是这个 Z。
+- **周期**：第 205 拍。无故障运行中该位在第 206 个沿由 0 变为 1。两套网表都选到同一拍。
+- **成对对照**：同一节点、同一拍、同一脉宽 500 ps，只改偏移。每次注入运行前，40 个探针都与无故障运行逐拍比对到注入拍。
+
+| 变体 | 脉冲（相对第 205 拍上升沿） | 跨过的沿 | 下游寄存器第 206 拍 | 其他 | 结果 base / ftprod |
+|---|---|---|---|---|---|
+| 两沿之间 | [+700, +1200] ps：下降沿（+625）之后开始，下一上升沿（+1250）之前结束 | 0 | Q=1，与无故障运行相同 | 全部 40 个探针在全部 414 / 420 拍与无故障运行相同 | masked / masked |
+| 覆盖采样沿 | [+1000, +1500] ps，覆盖 +1250 的上升沿 | 1 | Q=0（采到被 force 的值），沿后 D=0 | — | **sdc** / **corrected**（ftprod 在第 217 拍出现 VME 回滚，第 439 拍停机，比无故障多 19 拍，输出正确） |
+| 两种变体的 release | — | — | — | release 前节点仍是被 force 的 0，release 后回到 1，等于 AO22(当时输入)=1 | — |
+
+结论：在现有 VCS 流程中，force/release 是立即生效的；release 后节点回到电路驱动值；脉冲是否覆盖采样沿决定下游是否采到错误值。对于只经 D 端被触发器采样的节点，零延迟下 SET 的效果只取决于 [起点, 终点] 是否包含采样沿。驱动异步复位/置位端、门控时钟使能或 SRAM 管脚的节点不受这条规则约束，由仿真按电路行为决定。这也是随机抽样对相位均匀取值、而不是只取覆盖沿的原因。
+
+#### 3. 分类器定向用例
+
+每个用例是一个独立的 Bazel 目标、一个独立的仿真进程，只有分到预期类别才通过。
+
+| 目标 `fi_case_…` | 网表 | 故障 | 真实/模拟 | 预期 | 实测 |
+|---|---|---|---|---|---|
+| `inject_fail_noop` | base | SEU，不做任何写入 | 模拟 | inject_fail | inject_fail |
+| `masked_seu_hold` | base | 入口 SEU ①（保持中翻转，之后被加载覆盖） | 真实 | masked | masked |
+| `masked_set_between` | base | 入口 SET（两沿之间） | 真实 | masked | masked |
+| `sdc_set_cover` | base | 入口 SET（覆盖采样沿） | 真实 | sdc | sdc |
+| `corrected_set_cover` | ftprod | 同一 SET（`U33`），VME 回滚后重试通过 | 真实 | corrected | corrected（VME 事件在第 217 拍） |
+| `detected_rs_tag` | ftprod | `u_zvt_rs/mem_reg_0__rob_tag__0_` 在第 310 拍翻转（RS 表项等待发射，M3 机制） | 真实 | detected，且 detected_and_timeout=1 | 主机在第 323 拍首次读到 `0xc`（ft_cause=11）；核在 1260 拍预算内未停机 |
+| `timeout_budget` | base | `masked_seu_hold`，预算改为 200 拍（小于 414） | 模拟 | timeout | timeout |
+| `sim_fail_no_instance` | base | SEU 指向不存在的实例 | 模拟 | sim_fail | sim_fail（注入器报 AttributeError） |
+
+此外，`fi_classify_test` 用构造的原始记录覆盖全部分支和组合：纠正必须有事件；纠正事件不掩盖错误输出；检测优先于错误输出且不依赖 halted；检测与超时分别保留；注入未生效优先于一切结果；停机但输出读不回记为 timeout；既未停机也未超时记为 sim_fail。
+
+“detected”用例的选取：在 ftprod 上对 RS 表项 0～3 的 `rob_tag[0]` 做了 52 个时刻扫描（`explore/rs_rob_tag_scan_ftprod/`，提交前的代码，当时注入方法还是写 `Q_buf`），只有第 310 拍翻转表项 0 被检出，其余 51 个都是 masked（没有逐个分析原因）。在 `cc4a6790` 上用 UDP 状态方法复跑该用例，仍然 detected。
+
+#### 4. 抽样规则、分域与随机试点
+
+**故障全集**（`fault_sampler`，每份网表约 13 s）
+
+- 标准单元按 Liberty 分类：含 `ff` 组的为时序单元，其余为组合单元。每类的单元数和面积与 DC 自己导出的 FI 候选表**完全相同**：base 时序 147 039 / 113 406.677 µm²，组合 2 280 662 / 472 891.871 µm²；ftprod 时序 167 890 / 127 639.941 µm²，组合 2 521 607 / 492 084.560 µm²（`lists/dc_crosscheck/`）。
+- 排除：5 个 SRAM 宏（不是标准单元），2 个集成门控单元 `CKLNQD10`（合计 2.14 µm²，在 Liberty 中是 `clock_gating_integrated_cell`）。
+
+**分域规则**：按实例路径前缀，两套网表使用同一张表，第一个匹配的规则生效。路径相对于 `core/rvvCore/rvvCoreWrapper/core/backend`（记作 `B`）。
+
+| 域 | 路径规则 | base 面积 µm²（占比） | ftprod 面积 µm²（占比） |
+|---|---|---|---|
+| FT 自身 | `B/vme/u_zvt_ft`、`B/u_ft`、`…/core/u_ft_cause`、`B/u_zvt_rs/par_mem_reg*` | — | 34 038.0（5.49%） |
+| VME PE | `B/vme/zvtPeArray` | 171 505.8（29.25%） | 171 542.6（27.68%） |
+| VME 读网络 | `zvtMt` 本层组合逻辑中 `readData` 的扇入锥（反向追到 `mtReg` 输出和模块输入为止） | 60 290.6（10.28%） | 43 682.8（7.05%） |
+| VME RS | `B/u_zvt_rs` 的其余部分 | 4 688.7（0.80%） | 9 101.2（1.47%） |
+| VME MT 存储 | `B/vme/zvtMt/mtReg` | 34 684.3（5.92%） | 35 525.5（5.73%） |
+| VME 写网络 | `zvtMt` 本层的其余单元 | 79 396.5（13.54%） | 86 498.9（13.96%） |
+| RVV VEU | `B/u_alu`、`u_mulmac`、`u_div`、`u_pmtrdt`、`u_falu` | 61 830.7（10.55%） | 61 753.6（9.96%） |
+| RVV VRF | `B/u_vrf` | 10 335.4（1.76%） | 10 303.5（1.66%） |
+| 其他 | 其余全部：标量核、总线、TCM 控制、RVV 译码/分派/ROB/各 RS/LSU、VME 控制（`zvtCtrl`、VME LSU RS、`rtCmdRs`、`mtInfoRs`、`vme` 本层） | 163 566.4（27.90%） | 167 278.3（26.99%） |
+
+`zvtMt` 读写网络的面积之和在 base 上是 139 687 µm²，与 M2 记录的“本地组合 139687”一致。ftprod 中 FT 自身域的 34 038 µm² 等于 `u_zvt_ft` + `u_ft` + `u_ft_cause` 的 33 926 µm²，再加 144 个 `par_mem` 触发器。
+
+**抽样规则**：每个“域 × 模型”分层（SEU 取时序单元，SET 取组合单元）内，按单元面积加权、有放回地抽样。时间 u ~ U[0,1)，周期 = ⌊u × 窗口⌋。SET 的偏移从 [1, 1249] ps 均匀取整，脉宽从 [100, 500] ps 均匀取整，起点和终点若恰好是 625 ps 的整数倍则重抽。
+
+**试点参数**：种子 604，每个分层 3 个。base 有 14 个分层，共 42 个故障；ftprod 有 16 个分层，共 48 个故障。故障列表由 Bazel genrule 生成（`//tests/cocotb/fi:fi_pilot_faults_{base,ftprod}`），可以复现。
+
+**结果**（`pilot/summary.txt`，`pilot/{serial,par8}_{base,ftprod}/results.csv`）
+
+| | base（42） | ftprod（48） |
+|---|---|---|
+| inject_fail / masked / corrected / detected / sdc / timeout / sim_fail | 0 / 42 / 0 / 0 / 0 / 0 / 0 | 0 / 47 / 0 / 0 / **1** / 0 / 0 |
+| detected_and_timeout | 0 | 0 |
+| 注入生效 | SEU 18/18，SET 24/24 | SEU 21/21，SET 27/27 |
+| SEU 自然演化检查（D/CP 行为） | 18/18 | 21/21 |
+| SET：起点节点 = Liberty 函数值 / release 后 = 函数值 | 24/24 / 24/24 | 27/27 / 27/27 |
+| SET 脉冲跨过的上升沿数（0 / 1） | 17 / 7 | 14 / 13 |
+| 停机周期 | 42 个全部为 413（= 无故障） | 48 个全部为 419（= 无故障） |
+| 串行与 8 路并行是否逐故障相同（比较 12 个字段：类别、两个检测量、注入值、停机周期、输出不符数、纠正事件等） | 0 处不同 | 0 处不同 |
+
+每个“域 × 模型”分层抽 3 个，覆盖 base 的 14 个分层和 ftprod 的 16 个分层（含 FT 自身）。唯一的 SDC 是 `ftprod-s604-0021`：SEU 位于 VME MT 存储 `zvtMt/mtReg/mt_addr_1__subtile_addr_0__byte_addr_12__mtRetByte/q_reg_6_`，第 157 拍经 `SDN` 由 0 翻成 1。之后运行正常停机，状态字 `0x1`，没有检测，也没有纠正事件；`mm_out[1][3]` 由 33594 变为 33658，差 64 = 2⁶，与翻转的 bit 6 一致。MT 存储是 06 中列为“未保护（延后）”的域，因此这是预期行为，不是框架问题。其余 89 个都是 masked。样本太少，不能据此估计各域的比例：试点的目的是打通流程和测吞吐，不要求凑齐各类别（P2）。7 类结果全部由第 3 节的定向用例覆盖。
+
+每行都保留：网表标识（含 SHA-256）、种子、域/子域、实例和引脚、Liberty 函数、u 和注入周期、注入时刻（ns）、SET 偏移/脉宽/实际脉冲区间/跨过的沿数、注入方法、注入前后的值、自然演化或 release 检查的结果、分类及全部原始判据（首次检测周期和原值、最终状态字、halted/超时、停机周期、输出不符个数及前 4 个不符元素、纠正事件周期）、仿真时钟和精度、进程墙钟、日志路径。
+
+#### 5. 吞吐：首次编译与每故障耗时
+
+**首次编译（每份网表一次）**：用 Bazel `VcsCompile` 的同一条 vcs 命令，在临时目录中两份并行重测（`compile/`）。模型的输入只有冻结网表和单元库，与 fi 代码无关，所以试点和回归直接命中 M3 时 Bazel 缓存的模型，没有重新编译。重测结果：base **7 min 00 s**（峰值 RSS 3.8 GB），ftprod **7 min 30 s**（4.1 GB），都无 Error。M3 时 Bazel 首次构建两模型用时 7 min 41 s。模型产物 simv.daidir 每份 1.7～1.8 GB。之后所有故障都直接复用 Bazel 缓存的这两个模型。
+
+**复用模型后的每故障墙钟**（cc4a6790，preflight 不计入）
+
+| | base 串行（jobs=1） | ftprod 串行 | base 8 路 | ftprod 8 路 |
+|---|---|---|---|---|
+| 样本数 | 42 | 48 | 42 | 48 |
+| 每故障进程墙钟 均值（中位 / 最小 / 最大） | **13.12 s**（12.92 / 12.68 / 15.95） | **14.30 s**（14.23 / 13.53 / 16.68） | 52.11 s（单个进程，含排队等待） | 60.52 s |
+| 其中仿真内 trial（加载 ELF、操作数、运行、读回） | 3.01 s | 3.59 s | 3.86 s | 4.45 s |
+| 批次墙钟 | 555.9 s | 692.6 s | 305.6 s | 395.8 s |
+| **吞吐** | **272 个/h** | **249 个/h** | **495 个/h** | **437 个/h** |
+| 平均每故障占用（批次墙钟 / 样本数） | 13.2 s | 14.4 s | 7.3 s | 8.2 s |
+
+- 串行时，每故障约 13～14 s，其中约 10 s 是 trial 之外的固定开销：复制 1.7 GB 的 simv.daidir（cocotb wrapper 每次都复制，放在 tmpfs `/dev/shm` 上；放磁盘时 8 路下单个进程 50～78 s，见 `explore/scal_*`）、simv 启动、cocotb 初始化和复位。trial 本身（AXI 加载 ELF 和操作数、运行、读回）只有 3～3.6 s。
+- **8 路并行只有约 1.8 倍，不是 8 倍**。实测原因在 simv 启动阶段：多个 simv 同时启动时会依次排队，每个约 5 s。处于这一阶段的进程 RSS 约 190 MB，wchan 为 `poll_schedule_timeout`/`hrtimer_nanosleep`，每个都连着许可证服务器（本机 :33841），也连着外部地址 198.182.50.26:80。用一个只有 `$finish` 的最小 simv 复现：单独运行约 3 s（第一次运行用了 32 s）；20 个同时启动，完成时刻在 3～62 s 之间，大致每 5 s 放行一个（`explore/vcs_startup/`）。去掉 `+vcs+lic+wait` 后现象相同。同时段 lmstat 显示 VCSRuntime 99 个、在用 0，所以不是席位数不够。**根因未确认**（许可证检出速率，或 VCS 启动时的外联），本轮没有改动任何许可证或环境设置。
+- **超时运行的成本**：试点中没有超时样本。定向用例 `detected_rs_tag` 跑满 1260 拍预算，trial 用时 3.29 s，与 414 拍正常运行的 3.08 s 接近，因为 RS 被阻塞后电路几乎没有翻转。若出现活跃的活锁，最坏约为 3 倍仿真时间，即每故障约 +6～7 s。
+
+**据此可选的 M5 规模**：按试点的分层方式（base 14 层、ftprod 16 层，每层样本数相同）和实测 8 路吞吐（base 495 个/h、ftprod 437 个/h）估算。不计超时运行的额外开销，不计并行启动问题修复后可能的提速。
+
+| 每层样本 | 总故障数 | 8 路墙钟 | 串行墙钟 | 某层 0 例时的 95% 上界 | p=0.5 时 95% 半宽 |
+|---|---|---|---|---|---|
+| 50 | 1 500 | 3.2 h | 5.8 h | 7.1% | ±13.9% |
+| 100 | 3 000 | 6.5 h | 11.6 h | 3.6% | ±9.8% |
+| 200 | 6 000 | 13.0 h | 23.1 h | 1.8% | ±6.9% |
+| 385 | 11 550 | 25.0 h | 44.6 h | 1.0% | ±5.0% |
+| 1 000 | 30 000 | 64.9 h | 115.7 h | 0.4% | ±3.1% |
+
+上界用 Clopper-Pearson 双侧 95%。如果 M5 改用更长的 GEMM 负载，每故障的仿真部分（目前 3～3.6 s）会按窗口长度增加，固定开销约 10 s 不变。
+
+#### 6. 回归
+
+在 `cc4a6790`（工作树干净，`logs/regress_head.txt`）上，按 06 的通过条件运行，Verilator 和 VCS 分开跑（`--config=vcs` 只运行带 vcs 标签的目标），全部使用 `--nocache_test_results`：
+
+| 回归 | 内容 | 结果 |
+|---|---|---|
+| Verilator 全量 | M1R-2 的 77 个目标（`test-data/06-m1r2/targets_verilator.txt`），加新增的 `fi_classify_test`，共 78 个（`logs/targets_verilator.txt`） | `Executed 78 out of 78 tests: 78 tests pass.`，无缓存，墙钟 13 min 06 s |
+| VCS | `vme_test_vcs`、`vme_test_ft_prod_vcs` | `Executed 2 out of 2 tests: 2 tests pass.`，每个 4 个 shard 依次通过 6/5/5/5 个用例，共 21/21；墙钟 3 min 55 s |
+| VCS 门级（本轮新增和 M3 保留） | 2 个 `fi_golden`、2 个 `fi_entry`、8 个 `fi_case`、3 个 `vme_gls`（`logs/targets_fi_vcs.txt`） | `Executed 15 out of 15 tests: 15 tests pass.` |
+
+自 M1R-2 的全量回归（`c1f66512`）以来，`git diff c1f66512 cc4a6790 -- hdl/` 为空。变化只有：`tests/cocotb/fi/` 下的新文件，M3 时在 `vme_test/BUILD` 加的可见性，以及综合目录改名。日志在 `testlogs_verilator/`（78 个目标，含各 shard，共 198 个 test.log，回归结束后立即收集）、`testlogs_vcs/` 和 `testlogs/`。
+
+#### 7. 复现命令（内仓根目录）
+
+```bash
+# 入口验证、定向用例、M3 目标（VCS）
+bazel test --config=vcs --test_timeout=36000 --nocache_test_results \
+  //tests/cocotb/fi:fi_golden_base_vcs //tests/cocotb/fi:fi_golden_ftprod_vcs \
+  //tests/cocotb/fi:fi_entry_base_vcs //tests/cocotb/fi:fi_entry_ftprod_vcs \
+  //tests/cocotb/fi:fi_case_{inject_fail_noop,masked_seu_hold,masked_set_between,sdc_set_cover}_vcs \
+  //tests/cocotb/fi:fi_case_{corrected_set_cover,detected_rs_tag,timeout_budget,sim_fail_no_instance}_vcs \
+  //tests/cocotb/fi:vme_gls_base_vcs //tests/cocotb/fi:vme_gls_ftprod_vcs //tests/cocotb/fi:vme_gls_ftprod_rspar_vcs
+bazel test //tests/cocotb/fi:fi_classify_test
+# 试点
+bazel build //tests/cocotb/fi:fi_pilot_faults_base //tests/cocotb/fi:fi_pilot_faults_ftprod
+bazel build --config=vcs //tests/cocotb/fi:fi_trial_base_vcs //tests/cocotb/fi:fi_trial_ftprod_vcs
+for c in base ftprod; do
+  python3 tests/cocotb/fi/fi_campaign.py \
+    --runner bazel-bin/tests/cocotb/fi/fi_trial_${c}_vcs_cocotb_runner.sh \
+    --faults bazel-bin/tests/cocotb/fi/fi_pilot_faults_${c}.csv \
+    --out OUT/serial_${c} --jobs 1 --tmp /dev/shm/fi_work
+done   # 8 路并行：--jobs 8，输出目录 par8_${c}
+# 单个故障：--ids <fault_id>；或
+# bazel test --config=vcs //tests/cocotb/fi:fi_trial_base_vcs --test_env=FI_FAULT='<故障列表中的一行，转成 JSON>'
+```
+
+#### 8. 通过项、未验证项和待决定事项
+
+**通过项**（对照 M4 通过条件）
+
+| 通过条件 | 结论 |
+|---|---|
+| 入口验证 1～5 全部完成 | 通过：第 2 节（`fi_golden_*`、`fi_entry_*`）和第 5 节 |
+| 分类器定向用例全部分到预期类别 | 通过：8 个 `fi_case_*` 和 `fi_classify_test` |
+| 结果 CSV 含故障 ID、域、单元、故障类型、时间、相位/脉宽、分类及原始依据 | 通过：`results.csv` 共 54 列，另有逐故障的原始 JSON 和仿真日志 |
+| 框架只新增文件和目标；同一代码下全量 RTL 回归（Verilator + VCS）通过 | 通过：只改了 `tests/cocotb/fi/`；Verilator 78/78，VCS 2/2（各 21/21），见第 6 节 |
+| 首次编译耗时与复用模型后的每故障耗时分开给出 | 第 5 节 |
+| M3 验收目标保留 | `vme_gls_{base,ftprod,ftprod_rspar}_vcs` 未改，在 `cc4a6790` 上重跑通过 |
+
+**对 M3 记录的一处补充（结论不变）**：M3 写的“`Q_buf` 就是触发器的存储状态”不够准确。`Q_buf` 是 UDP 的输出网络，VPI 写入它并不改变 UDP 的内部状态（见第 2 节负对照）。M3 用例的结论依然成立：那个 RS 表项处于保持通路（D=Q），写入后第一个时钟沿 UDP 就锁存了翻转值，此后 325 拍的存储状态确实是翻转值。M4 及以后都改用 UDP 状态翻转。
+
+**未验证项**
+
+1. RVV 纠正事件（`retry` 加 1 且 `pend`=2）的监视没有被真实故障触发过：试点负载是 VME 矩阵乘，RVV 执行单元基本空闲。VME 纠正事件已由 `corrected_set_cover` 实际触发：第 217 拍在 `state==FT_DRAIN` 之后出现 `rollback_o`，同时也说明 DC 没有改动 zvt_ft 的状态编码。
+2. 主机读到 `fault=1` 的检测路径只在分类器单元测试中覆盖，没有真实故障触发；真实的检测都来自 `ft_cause`。
+3. `inject_fail`、`timeout`、`sim_fail` 三类使用模拟条件（P2 允许）；真实的超时只以 `detected_and_timeout` 的形式出现过。
+4. 并行启动排队的根因（第 5 节）；8 路以上的并发没有在真实模型上测试。
+5. 本机没有 linter（yapf3、buildifier），`utils/run_linters.sh` 没有运行（与 M0～M3 相同）。
+
+**需要在 M5 启动前由用户决定的事项**
+
+1. 分域口径：VME 控制（`zvtCtrl`、VME LSU RS 等）和 RVV 控制（译码、分派、ROB、各 RS、LSU）都归入“其他”。`zvt_ft`（含 dupBuf 和比较逻辑）按“FT 专有逻辑单列”归入 FT 自身，而不是 VME PE。`u_zvt_rs` 中只有 `par_mem` 触发器归入 FT 自身，奇偶生成/校验的组合逻辑仍留在 VME RS（按路径无法分开，可改用锥分析）。
+2. SET 参数：脉宽 [100, 500] ps 均匀、偏移在周期内均匀，是试点取值，物理依据待定。
+3. M5 负载：试点只用官方 INT8 用例的第一个 case（414/420 拍窗口）。06 M5 的 GEMM 形状和 RVV 对照负载，需按吞吐另定。
+4. 是否先排查并行启动的排队问题（直接决定 M5 的墙钟）。
+
 ---
 
 ## M5 · 正式注错实验
@@ -787,6 +1025,8 @@ bazel test --config=vcs --test_timeout=36000 --nocache_test_results \
 | 冻结网表（本机） | `coralnpu/synthesis/vme_core_mini/tsmc12_ft/runs/{base,ftprod}-b2f62229/`，Bazel 入口 [synthesis/vme_core_mini/tsmc12_ft/BUILD](../coralnpu/synthesis/vme_core_mini/tsmc12_ft/BUILD) |
 | 门级仿真 | [tests/cocotb/fi/BUILD](../coralnpu/tests/cocotb/fi/BUILD)、[vme_gls_bench.py](../coralnpu/tests/cocotb/fi/vme_gls_bench.py)（内仓 `4a6afe5b`） |
 | 06 M2/M3 证据 | `test-data/06-m2m3-gls-b2f62229/`（不入库，见 `INDEX.txt`） |
+| 门级注错框架（M4） | [tests/cocotb/fi/](../coralnpu/tests/cocotb/fi/BUILD)：`fault_sampler.py`、`fi_lib.py`、`fi_classify.py`、`fi_trial.py`、`fi_campaign.py`（内仓 `cc4a6790`） |
+| 06 M4 证据 | `test-data/06-m4-fi-cc4a6790/`（不入库，见 `INDEX.txt`） |
 | Z01X SET 实验存档（参考） | `/tmp/z01x_set_probe/` |
 | 05 结项外仓提交 | `3757e81d`（`fault-tolerance-v3-plan/`） |
 | 05 结项内仓提交 | `58325904`（`coralnpu` branch `fault-tolerance-v3`） |
