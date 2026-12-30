@@ -1,0 +1,155 @@
+﻿schedule,description,retirement_credits,ft_off_cycles,ft_on_cycles,ft_extra_cycles,sources
+original-scheduled,原调度（下 A 在 mt4 前）,16,1370,1530,160,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,17,1345,1505,160,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,18,1329,1433,104,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,19,1329,1409,80,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,20,1322,1395,73,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,21,1319,1392,73,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,22,1317,1390,73,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,23,1317,1390,73,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,24,1317,1376,59,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,25,1317,1362,45,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,26,1317,1348,31,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,27,1317,1348,31,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,28,1317,1334,17,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,29,1317,1334,17,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,30,1317,1334,17,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,31,1317,1334,17,original-credit-sweep
+original-scheduled,原调度（下 A 在 mt4 前）,32,1317,1327,10,original-credit-sweep
+mt4-before-lower-a,mt4 提前（下 A 在 mt4 后）,16,1377,1498,121,16-credit-reorder
+mt4-before-lower-a,mt4 提前（下 A 在 mt4 后）,24,,1369,,retirement-depth-sweep
+mt4-before-lower-a,mt4 提前（下 A 在 mt4 后）,26,,1334,,retirement-depth-sweep
+mt4-before-lower-a,mt4 提前（下 A 在 mt4 后）,27,,1327,,retirement-depth-sweep
+mt4-before-lower-a,mt4 提前（下 A 在 mt4 后）,28,,1327,,retirement-depth-sweep
+mt4-before-lower-a,mt4 提前（下 A 在 mt4 后）,29,,1327,,retirement-depth-sweep
+mt4-before-lower-a,mt4 提前（下 A 在 mt4 后）,30,,1327,,retirement-depth-sweep
+mt4-before-lower-a,mt4 提前（下 A 在 mt4 后）,31,1317,1327,10,31-credit-reorder
+mt4-before-lower-a,mt4 提前（下 A 在 mt4 后）,32,1317,1327,10,32-credit-reorder
+next-a-before-mt8,预取（上 A 在 mt8 前，左 B 在 mt12 前）,16,1358,1453,95,16-credit-reorder
+next-a-before-mt8,预取（上 A 在 mt8 前，左 B 在 mt12 前）,24,,1336,,retirement-depth-sweep
+next-a-before-mt8,预取（上 A 在 mt8 前，左 B 在 mt12 前）,25,,1333,,retirement-depth-sweep
+next-a-before-mt8,预取（上 A 在 mt8 前，左 B 在 mt12 前）,26,1319,1329,10,retirement-depth-sweep
+next-a-before-mt8,预取（上 A 在 mt8 前，左 B 在 mt12 前）,27,1317,1327,10,retirement-depth-sweep
+next-a-before-mt8,预取（上 A 在 mt8 前，左 B 在 mt12 前）,28,1317,1327,10,retirement-depth-sweep
+next-a-before-mt8,预取（上 A 在 mt8 前，左 B 在 mt12 前）,29,,1327,,retirement-depth-sweep
+next-a-before-mt8,预取（上 A 在 mt8 前，左 B 在 mt12 前）,30,,1327,,retirement-depth-sweep
+next-a-before-mt8,预取（上 A 在 mt8 前，左 B 在 mt12 前）,31,1317,1327,10,31-credit-reorder
+next-a-before-mt8,预取（上 A 在 mt8 前，左 B 在 mt12 前）,32,1317,1327,10,32-credit-reorder
+retained-a-next-after-mt4,下 A 提前 + 分段预取,16,1332,1429,97,16-credit-reorder
+retained-a-next-after-mt4,下 A 提前 + 分段预取,24,,1336,,retirement-depth-sweep
+retained-a-next-after-mt4,下 A 提前 + 分段预取,25,,1334,,retirement-depth-sweep
+retained-a-next-after-mt4,下 A 提前 + 分段预取,26,1319,1329,10,retirement-depth-sweep
+retained-a-next-after-mt4,下 A 提前 + 分段预取,27,1317,1327,10,retirement-depth-sweep
+retained-a-next-after-mt4,下 A 提前 + 分段预取,28,1317,1327,10,retirement-depth-sweep
+retained-a-next-after-mt4,下 A 提前 + 分段预取,29,,1327,,retirement-depth-sweep
+retained-a-next-after-mt4,下 A 提前 + 分段预取,30,,1327,,retirement-depth-sweep
+retained-a-next-after-mt4,下 A 提前 + 分段预取,32,1317,1327,10,32-credit-reorder
+a3-b2,3+1 / 2+2 分拆预取,16,1333,1389,56,16-depth-scheduling-search
+a3-b2,3+1 / 2+2 分拆预取,17,,1379,,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,18,,1368,,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,19,,1356,,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,20,,1349,,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,21,,1345,,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,22,,1341,,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,23,,1341,,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,24,1319,1332,13,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,25,1318,1330,12,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,26,1318,1330,12,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,27,1318,1330,12,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,28,,1330,,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,29,,1330,,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,30,,1330,,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,31,,1330,,retirement-depth-sweep
+a3-b2,3+1 / 2+2 分拆预取,32,1318,1330,12,retirement-depth-sweep
+a3-right-first,分拆预取（右 B 后立即发 mt4）,16,1332,1406,74,16-depth-scheduling-search
+a3-right-first,分拆预取（右 B 后立即发 mt4）,24,,1332,,retirement-depth-sweep
+a3-right-first,分拆预取（右 B 后立即发 mt4）,25,,1328,,retirement-depth-sweep
+a3-right-first,分拆预取（右 B 后立即发 mt4）,26,,1328,,retirement-depth-sweep
+a3-right-first,分拆预取（右 B 后立即发 mt4）,27,,1328,,retirement-depth-sweep
+a3-right-first,分拆预取（右 B 后立即发 mt4）,28,,1328,,retirement-depth-sweep
+a3-right-first,分拆预取（右 B 后立即发 mt4）,30,,1328,,retirement-depth-sweep
+a3-right-first,分拆预取（右 B 后立即发 mt4）,31,,1328,,retirement-depth-sweep
+a3-right-first,分拆预取（右 B 后立即发 mt4）,32,,1328,,retirement-depth-sweep
+next-a-after-mt8,下一轮上 A 和左 B 都在 mt8 后预取,16,1361,1460,99,16-credit-reorder
+next-a-after-mt8,下一轮上 A 和左 B 都在 mt8 后预取,32,1317,1327,10,32-credit-reorder
+next-a-only,只提前下一轮上 A,16,1385,1505,120,16-credit-reorder
+next-a-only,只提前下一轮上 A,32,1317,1327,10,32-credit-reorder
+next-b-before-next-a,mt8 后先预取下一轮左 B，再预取上 A,16,1361,1460,99,16-credit-reorder
+next-b-before-next-a,mt8 后先预取下一轮左 B，再预取上 A,32,1317,1327,10,32-credit-reorder
+next-a-before-lower-a,下一轮上 A 先于本轮下 A,16,1376,1453,77,16-credit-reorder
+next-a-before-lower-a,下一轮上 A 先于本轮下 A,32,1317,1328,11,32-credit-reorder
+next-b-only,只提前下一轮左 B,16,1389,1475,86,16-credit-reorder
+next-b-only,只提前下一轮左 B,32,1318,1329,11,32-credit-reorder
+a-prelude,,16,,1499,,16-depth-scheduling-search
+a0-b4,,16,1333,1418,85,16-depth-scheduling-search
+a2-b2,,16,,1434,,16-depth-scheduling-search
+a2-b4,,16,,1434,,16-depth-scheduling-search
+a2-early-lower,,16,,1434,,16-depth-scheduling-search
+a2-right-first,,16,,1429,,16-depth-scheduling-search
+a3-b4,,16,,1418,,16-depth-scheduling-search
+a4-b2,,16,,1427,,16-depth-scheduling-search
+a4-b4,,16,,1463,,16-depth-scheduling-search
+a4-right-first,,16,,1446,,16-depth-scheduling-search
+b-early,,16,,1434,,16-depth-scheduling-search
+b-interleaved,,16,,1434,,16-depth-scheduling-search
+b-prelude,,16,,1457,,16-depth-scheduling-search
+balanced-2a-2b,,16,,1431,,16-depth-scheduling-search
+balanced-2a-b,,16,,1428,,16-depth-scheduling-search
+balanced-2a-b-shift,,16,,1429,,16-depth-scheduling-search
+balanced-a-b,,16,1343,1431,88,16-depth-scheduling-search
+balanced-a-early,,16,,1429,,16-depth-scheduling-search
+balanced-b-a,,16,1343,1431,88,16-depth-scheduling-search
+balanced-b-before-mt4,,16,,1433,,16-depth-scheduling-search
+balanced-left-two-early,,16,,1443,,16-depth-scheduling-search
+balanced-lower-before-mt0,,16,,1444,,16-depth-scheduling-search
+balanced-mt8-first,,16,1343,1431,88,16-depth-scheduling-search
+balanced-mt8-first-b-a,,16,,1431,,16-depth-scheduling-search
+balanced-right-before-mt0,,16,,1450,,16-depth-scheduling-search
+banked-00,,16,,1459,,16-depth-scheduling-search
+banked-01,,16,,1453,,16-depth-scheduling-search
+banked-02,,16,,1459,,16-depth-scheduling-search
+banked-03,,16,,1457,,16-depth-scheduling-search
+banked-05,,16,,1456,,16-depth-scheduling-search
+banked-06,,16,,1456,,16-depth-scheduling-search
+banked-08,,16,,1468,,16-depth-scheduling-search
+banked-09,,16,,1459,,16-depth-scheduling-search
+banked-10,,16,,1455,,16-depth-scheduling-search
+banked-14,,16,,1499,,16-depth-scheduling-search
+banked-15,,16,,1499,,16-depth-scheduling-search
+banked-17,,16,,1464,,16-depth-scheduling-search
+banked-18,,16,,1499,,16-depth-scheduling-search
+banked-21,,16,,1468,,16-depth-scheduling-search
+hoist-a-all-before-mt4,,16,,1406,,16-depth-scheduling-search
+hoist-a-head-and-b-right,,16,,1449,,16-depth-scheduling-search
+hoist-a-head-and-b-tail,,16,,1413,,16-depth-scheduling-search
+hoist-a-head-before-mt4,,16,,1413,,16-depth-scheduling-search
+hoist-a-tail-before-mt4,,16,,1413,,16-depth-scheduling-search
+hoist-b-all-before-mt4,,16,,1406,,16-depth-scheduling-search
+hoist-b-right-2-before-mt0,,16,,1416,,16-depth-scheduling-search
+hoist-b-right-before-mt0,,16,,1404,,16-depth-scheduling-search
+hoist-b-tail-and-b-right,,16,,1413,,16-depth-scheduling-search
+hoist-b-tail-and-lower,,16,,1416,,16-depth-scheduling-search
+hoist-b-tail-before-mt0,,16,,1416,,16-depth-scheduling-search
+hoist-b-tail-before-mt4,,16,,1413,,16-depth-scheduling-search
+hoist-b-tail-before-mt8,,16,,1418,,16-depth-scheduling-search
+hoist-current-alternate,,16,,1405,,16-depth-scheduling-search
+hoist-current-alternate-b-tail,,16,,1413,,16-depth-scheduling-search
+hoist-current-lower-first,,16,,1419,,16-depth-scheduling-search
+hoist-current-lower-first-b-tail,,16,,1413,,16-depth-scheduling-search
+hoist-lower-a-before-mt0,,16,,1408,,16-depth-scheduling-search
+mac8-before4,,16,,1434,,16-depth-scheduling-search
+mac8-then-b,,16,,1429,,16-depth-scheduling-search
+ptr-after-a0-b4,,16,,1438,,16-depth-scheduling-search
+ptr-after-a2-b2,,16,,1449,,16-depth-scheduling-search
+ptr-after-a2-b4,,16,,1449,,16-depth-scheduling-search
+ptr-after-a3-b2,,16,,1449,,16-depth-scheduling-search
+ptr-after-a3-b4,,16,,1449,,16-depth-scheduling-search
+ptr-after-a4-b4,,16,,1450,,16-depth-scheduling-search
+ptr-before-a0-b4,,16,1344,1450,106,16-depth-scheduling-search
+ptr-before-a2-b4,,16,1344,1452,108,16-depth-scheduling-search
+ptr-before-a3-b2,,16,1345,1414,69,16-depth-scheduling-search
+ptr-before-a4-b4,,16,1360,1506,146,16-depth-scheduling-search
+ptr-inline-a0-b4,,16,1344,1450,106,16-depth-scheduling-search
+ptr-inline-a2-b4,,16,1344,1452,108,16-depth-scheduling-search
+ptr-inline-a3-b2,,16,1344,1414,70,16-depth-scheduling-search
+ptr-inline-a4-b4,,16,1360,1506,146,16-depth-scheduling-search

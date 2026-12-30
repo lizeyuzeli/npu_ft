@@ -1,0 +1,451 @@
+{
+  "scope": "Paths are relative to npu_ft. Raw FSDB and simulator executables remain in back.",
+  "configuration": {
+    "simulator": "VCS W-2024.09-SP1 Full64",
+    "period_ps": 1250,
+    "python": "3.11.9",
+    "compiler": "riscv32-unknown-elf-g++ (g1b306039ac4) 15.1.0",
+    "retirement_physical_entries": 32,
+    "completion_path": 0,
+    "fault_injection_active": false
+  },
+  "rtl_compile_input": {
+    "path": "back/copy-overhead/credit-sweep/build/VmeCoreMiniAxi.sv",
+    "bytes": 12766759,
+    "sha256": "345f2452a2d808fe37f52bef9b60e42a2fb1d9b1cbb92f914a35176acd512255"
+  },
+  "rtl_archived_gzip": {
+    "path": "test-data/vme/ft-scheduling/repro/rtl/VmeCoreMiniAxi.sv.gz",
+    "bytes": 1127187,
+    "sha256": "2728dfeb988fcfa712c53c4f90ad0505d39c49b3e8f61522b82893f967339163"
+  },
+  "simv": {
+    "ft_off": {
+      "path": "back/copy-overhead/credit-sweep/build/ft_off/simv",
+      "bytes": 1479432,
+      "sha256": "db8743ae2e5c216a22e5309608a30a9ceaa917e6942ed86ccf9a655e0e82b9b0"
+    },
+    "ft_on": {
+      "path": "back/copy-overhead/credit-sweep/build/ft_on/simv",
+      "bytes": 1484760,
+      "sha256": "d2ea128cec56944f7dece32554e575ab2b4fe16621eb69616a25af95e4d033bc"
+    }
+  },
+  "kernels": {
+    "original-scheduled": {
+      "path": "back/copy-overhead/tile-reuse-scheduled.elf",
+      "bytes": 16408,
+      "sha256": "b9f76aba648ff695935374074916037afcf77707cfcf13f5a481bcbd318f607a",
+      "load_image": {
+        "entry": 0,
+        "segments": [
+          {
+            "vaddr": 0,
+            "paddr": 0,
+            "filesz": 608,
+            "memsz": 608,
+            "flags": 5,
+            "align": 4096,
+            "sha256": "d7a99a56bec336765ff7cb07801a972d4c5ae7e5561e99c180b962dbf3e9490a"
+          },
+          {
+            "vaddr": 65536,
+            "paddr": 65536,
+            "filesz": 7200,
+            "memsz": 7200,
+            "flags": 6,
+            "align": 4096,
+            "sha256": "e4331b4b5dff91084b34db4018c5905a016cdf9c0d74d02c0d5af88dabfc6bc6"
+          }
+        ]
+      }
+    },
+    "a3-b2": {
+      "path": "back/copy-overhead/tmp/tile16-prefetch-search/a3-b2.elf",
+      "bytes": 16536,
+      "sha256": "05f2f7400e81b3f131be3dca6e2d67db9a415480b68d67738e87cfa60dd3cc2c",
+      "load_image": {
+        "entry": 0,
+        "segments": [
+          {
+            "vaddr": 0,
+            "paddr": 0,
+            "filesz": 800,
+            "memsz": 800,
+            "flags": 5,
+            "align": 4096,
+            "sha256": "74ff4e991bfcb7bc812e3c616fc700704021a79f2163bdec09fec29af0853d37"
+          },
+          {
+            "vaddr": 65536,
+            "paddr": 65536,
+            "filesz": 7200,
+            "memsz": 7200,
+            "flags": 6,
+            "align": 4096,
+            "sha256": "e4331b4b5dff91084b34db4018c5905a016cdf9c0d74d02c0d5af88dabfc6bc6"
+          }
+        ]
+      }
+    },
+    "mt4-before-lower-a": {
+      "path": "back/copy-overhead/tmp/tile-reuse-reorder-pages/mt4-before-lower-a.elf",
+      "bytes": 16452,
+      "sha256": "e61684175b8172d54dc4a651fd537b6f20d6fe2f8272a3b40b4716130d4d70e5",
+      "load_image": {
+        "entry": 0,
+        "segments": [
+          {
+            "vaddr": 0,
+            "paddr": 0,
+            "filesz": 608,
+            "memsz": 608,
+            "flags": 5,
+            "align": 4096,
+            "sha256": "a182c699bf1b5ac400b381318bf15ef60cc6f74786e434a840d6fc1548e03498"
+          },
+          {
+            "vaddr": 65536,
+            "paddr": 65536,
+            "filesz": 7200,
+            "memsz": 7200,
+            "flags": 6,
+            "align": 4096,
+            "sha256": "e4331b4b5dff91084b34db4018c5905a016cdf9c0d74d02c0d5af88dabfc6bc6"
+          }
+        ]
+      }
+    },
+    "next-a-before-mt8": {
+      "path": "back/copy-overhead/tmp/tile-reuse-reorder-pages/next-a-before-mt8.elf",
+      "bytes": 16580,
+      "sha256": "cafbc295a0e051569303afe40cde14b8e8aae2c42a93381b8984d792e20d6d3f",
+      "load_image": {
+        "entry": 0,
+        "segments": [
+          {
+            "vaddr": 0,
+            "paddr": 0,
+            "filesz": 800,
+            "memsz": 800,
+            "flags": 5,
+            "align": 4096,
+            "sha256": "9cea9820533c7b7365b61cb67add8932b675dc9721fc8425850a876771807e2b"
+          },
+          {
+            "vaddr": 65536,
+            "paddr": 65536,
+            "filesz": 7200,
+            "memsz": 7200,
+            "flags": 6,
+            "align": 4096,
+            "sha256": "e4331b4b5dff91084b34db4018c5905a016cdf9c0d74d02c0d5af88dabfc6bc6"
+          }
+        ]
+      }
+    },
+    "retained-a-next-after-mt4": {
+      "path": "back/copy-overhead/tmp/tile-reuse-reorder-pages/retained-a-next-after-mt4.elf",
+      "bytes": 16556,
+      "sha256": "7181a5e55f9736926897c92cca9d01b8b72b27c4bb8640f248ec291732061f2e",
+      "load_image": {
+        "entry": 0,
+        "segments": [
+          {
+            "vaddr": 0,
+            "paddr": 0,
+            "filesz": 800,
+            "memsz": 800,
+            "flags": 5,
+            "align": 4096,
+            "sha256": "f174e7a97d3ee6e007691ead48e71fd04756ef50ab2281c92bf3e52177251d30"
+          },
+          {
+            "vaddr": 65536,
+            "paddr": 65536,
+            "filesz": 7200,
+            "memsz": 7200,
+            "flags": 6,
+            "align": 4096,
+            "sha256": "e4331b4b5dff91084b34db4018c5905a016cdf9c0d74d02c0d5af88dabfc6bc6"
+          }
+        ]
+      }
+    }
+  },
+  "wave_sources": [
+    {
+      "mode": "ft_off",
+      "source": {
+        "path": "back/copy-overhead/tmp/tile-reuse-credits/ft_off/gemm-k32.fsdb",
+        "bytes": 22371770,
+        "sha256": "870e8fcf50a373ff468867049d93d39eb0543dbae1e5a440e6c0f7b20a34f512"
+      },
+      "cases": [
+        {
+          "limit": 32,
+          "begin_ps": 18750,
+          "end_ps": 2300000,
+          "core_cycles": 1343,
+          "cycles": 1317
+        },
+        {
+          "limit": 31,
+          "begin_ps": 43238750,
+          "end_ps": 45520000,
+          "core_cycles": 1343,
+          "cycles": 1317
+        }
+      ]
+    },
+    {
+      "mode": "ft_on",
+      "source": {
+        "path": "back/copy-overhead/tmp/tile-reuse-credits/ft_on/gemm-k32.fsdb",
+        "bytes": 25815085,
+        "sha256": "bd5f847b7495dae04f802db4c714722cd970f13f5fdcb27e8a3748b819610fb4"
+      },
+      "cases": [
+        {
+          "limit": 32,
+          "begin_ps": 18750,
+          "end_ps": 2312500,
+          "core_cycles": 1353,
+          "cycles": 1327,
+          "k20_origin_ps": 1631875
+        },
+        {
+          "limit": 31,
+          "begin_ps": 44517500,
+          "end_ps": 46820000,
+          "core_cycles": 1360,
+          "cycles": 1334,
+          "k20_origin_ps": 46130625
+        }
+      ]
+    },
+    {
+      "mode": "ft_off",
+      "source": {
+        "path": "back/copy-overhead/tmp/tile-reuse-reorder-pages/ft_off/gemm-k32.fsdb",
+        "bytes": 10884137,
+        "sha256": "c88ecd41255db8ed7a160ddf2530b4005e67d13f2e939272595926d7920e4704"
+      },
+      "cases": [
+        {
+          "name": "mt4-before-lower-a",
+          "limit": 32,
+          "begin_ps": 18750,
+          "end_ps": 2300000,
+          "core_cycles": 1343,
+          "cycles": 1317
+        },
+        {
+          "name": "next-a-before-mt8",
+          "limit": 32,
+          "begin_ps": 8096250,
+          "end_ps": 10377500,
+          "core_cycles": 1343,
+          "cycles": 1317
+        },
+        {
+          "name": "retained-a-next-after-mt4",
+          "limit": 32,
+          "begin_ps": 18867500,
+          "end_ps": 21148750,
+          "core_cycles": 1343,
+          "cycles": 1317
+        }
+      ]
+    },
+    {
+      "mode": "ft_on",
+      "source": {
+        "path": "back/copy-overhead/tmp/tile-reuse-reorder-pages/ft_on/gemm-k32.fsdb",
+        "bytes": 12340510,
+        "sha256": "ee3a2ef04253e98b0ac0c3d958379ecb7194630d56e8c80495e3db764b4cef8d"
+      },
+      "cases": [
+        {
+          "name": "mt4-before-lower-a",
+          "limit": 32,
+          "begin_ps": 18750,
+          "end_ps": 2312500,
+          "core_cycles": 1353,
+          "cycles": 1327
+        },
+        {
+          "name": "next-a-before-mt8",
+          "limit": 32,
+          "begin_ps": 8135000,
+          "end_ps": 10428750,
+          "core_cycles": 1353,
+          "cycles": 1327
+        },
+        {
+          "name": "retained-a-next-after-mt4",
+          "limit": 32,
+          "begin_ps": 18957500,
+          "end_ps": 21251250,
+          "core_cycles": 1353,
+          "cycles": 1327
+        }
+      ]
+    },
+    {
+      "mode": "ft_off",
+      "source": {
+        "path": "back/copy-overhead/tmp/tile-reuse-reorder-pages/credits31/ft_off/gemm-k32.fsdb",
+        "bytes": 3139566,
+        "sha256": "a8626051df6332442dae471843f0e54be340c3ed5b9ec39991beacc12d2ae9ef"
+      },
+      "cases": [
+        {
+          "name": "mt4-before-lower-a",
+          "limit": 31,
+          "begin_ps": 18750,
+          "end_ps": 2300000,
+          "core_cycles": 1343,
+          "cycles": 1317
+        },
+        {
+          "name": "next-a-before-mt8",
+          "limit": 31,
+          "begin_ps": 2711250,
+          "end_ps": 4992500,
+          "core_cycles": 1343,
+          "cycles": 1317
+        }
+      ]
+    },
+    {
+      "mode": "ft_on",
+      "source": {
+        "path": "back/copy-overhead/tmp/tile-reuse-reorder-pages/credits31/ft_on/gemm-k32.fsdb",
+        "bytes": 3560041,
+        "sha256": "3ab43ebe7f15f466da561a80a21725e34c55bf1f4e3459964bd6f71c3e4d01a6"
+      },
+      "cases": [
+        {
+          "name": "mt4-before-lower-a",
+          "limit": 31,
+          "begin_ps": 18750,
+          "end_ps": 2312500,
+          "core_cycles": 1353,
+          "cycles": 1327
+        },
+        {
+          "name": "next-a-before-mt8",
+          "limit": 31,
+          "begin_ps": 2723750,
+          "end_ps": 5017500,
+          "core_cycles": 1353,
+          "cycles": 1327
+        }
+      ]
+    },
+    {
+      "mode": "ft_on",
+      "source": {
+        "path": "back/copy-overhead/tmp/tile16-prefetch-depth-sweep/ft_on/gemm-k32.fsdb",
+        "bytes": 39059111,
+        "sha256": "c498bae55a55d9fa778593b39bd62aa8d517fdeaafeb6ee33a906b794e79ef7a"
+      },
+      "cases": [
+        {
+          "name": "a3-b2",
+          "limit": 32,
+          "begin_ps": 18750,
+          "end_ps": 2316250,
+          "core_cycles": 1356,
+          "cycles": 1330
+        },
+        {
+          "name": "a3-b2",
+          "limit": 25,
+          "begin_ps": 24611250,
+          "end_ps": 26908750,
+          "core_cycles": 1356,
+          "cycles": 1330
+        },
+        {
+          "name": "a3-b2",
+          "limit": 26,
+          "begin_ps": 27320000,
+          "end_ps": 29617500,
+          "core_cycles": 1356,
+          "cycles": 1330
+        },
+        {
+          "name": "a3-b2",
+          "limit": 27,
+          "begin_ps": 30028750,
+          "end_ps": 32326250,
+          "core_cycles": 1356,
+          "cycles": 1330
+        }
+      ]
+    },
+    {
+      "mode": "ft_off",
+      "source": {
+        "path": "back/copy-overhead/tmp/tile16-prefetch-depth-check/ft_off/gemm-k32.fsdb",
+        "bytes": 14740526,
+        "sha256": "b8058312853d360c3646a85acf56ca5429cd4d2d7746f99429e63419d4d35a2a"
+      },
+      "cases": [
+        {
+          "name": "a3-b2",
+          "limit": 25,
+          "begin_ps": 2713750,
+          "end_ps": 4996250,
+          "core_cycles": 1344,
+          "cycles": 1318
+        },
+        {
+          "name": "a3-b2",
+          "limit": 26,
+          "begin_ps": 5407500,
+          "end_ps": 7690000,
+          "core_cycles": 1344,
+          "cycles": 1318
+        },
+        {
+          "name": "a3-b2",
+          "limit": 27,
+          "begin_ps": 8101250,
+          "end_ps": 10383750,
+          "core_cycles": 1344,
+          "cycles": 1318
+        },
+        {
+          "name": "a3-b2",
+          "limit": 32,
+          "begin_ps": 10795000,
+          "end_ps": 13077500,
+          "core_cycles": 1344,
+          "cycles": 1318
+        }
+      ]
+    },
+    {
+      "mode": "ft_on",
+      "source": {
+        "path": "back/copy-overhead/tmp/tile16-prefetch-final/ft_on/gemm-k32.fsdb",
+        "bytes": 18507297,
+        "sha256": "2a800e903f96a6803d73c2fb5caf3fbf34e016b0ca85f32efcb297f30c17f217"
+      },
+      "cases": [
+        {
+          "name": "a3-b2",
+          "limit": 16,
+          "begin_ps": 2837500,
+          "end_ps": 5208750,
+          "core_cycles": 1415,
+          "cycles": 1389
+        }
+      ]
+    }
+  ],
+  "seed": 42
+}

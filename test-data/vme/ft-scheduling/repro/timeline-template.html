@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoralNPU · 跨 K 指令时空图</title>
+<style>
+:root{color-scheme:light;--ink:#192832;--muted:#465a68;--line:#dce5ea;--paper:#f4f7f9;--label:233px;--cycle:35px;--row:30px}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1600px;margin:auto;padding:24px 22px}h1{margin:0;font-size:25px;letter-spacing:-.02em}p{margin:6px 0}
+.subtitle,footer{color:var(--muted)}.controls,.legend{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+button,select{font:inherit;color:inherit;cursor:pointer}button:not(.cell):not(.tick),select{background:white;border:1px solid #bccbd4;padding:5px 10px;border-radius:6px}
+.controls button[aria-pressed=true]{background:#174752;color:white;border-color:#174752}
+.control-label{margin-left:9px}.legend{font-size:12px;gap:10px}.key{display:inline-flex;align-items:center;gap:4px}
+.viewport{height:clamp(260px,56vh,690px);overflow:auto;border:1px solid #bbcbd4;border-radius:8px;background:white;scrollbar-color:#a7b9c4 #edf2f5}
+table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:max-content;font-size:12px}
+th,td{padding:0;min-width:var(--cycle);width:var(--cycle);height:var(--row);border-right:1px solid var(--line);border-bottom:1px solid var(--line);text-align:center}
+thead{position:sticky;top:0;z-index:3}thead th{background:#eaf0f4;height:28px}
+tfoot{position:sticky;bottom:0;z-index:3}
+tfoot th,tfoot td{height:28px;background:#eaf0f4;border-top:1px solid #bbcbd4;font-variant-numeric:tabular-nums;font-weight:650}
+tfoot th.label{background:#eaf0f4}
+tfoot td.empty-credit{background:#ffdfc1;color:#7f3606}
+th.label{position:sticky;left:0;z-index:2;width:var(--label);min-width:var(--label);max-width:var(--label);padding:0 9px;text-align:left;background:#fbfcfd;white-space:nowrap}
+thead th.label{z-index:4;background:#eaf0f4}thead tr:last-child th{box-shadow:0 2px 1px #243e4c22}
+.tick,.cell{display:flex;justify-content:center;align-items:center;gap:1px;flex-direction:column;height:100%;width:100%;padding:1px;border:0;background:transparent;line-height:1}
+.tick{font-size:12px;font-variant-numeric:tabular-nums}.divider{border-left:2px solid #9bb0bc}
+td.gap,th.gap{background:#ffefd7}td.anchor,th.anchor{background:#e1eef8}
+td.held-cell{background:#d4ebe5}
+td.rvv-rob-cell{background:#dce7ff}
+.rvv-rob{background:#2d4e9d;color:white;min-width:20px;font-variant-numeric:tabular-nums}
+.held{background:#225e51;color:white;min-width:20px;font-variant-numeric:tabular-nums}
+tbody tr:hover td,tbody tr:hover th.label{box-shadow:inset 0 1px #b9c9d2,inset 0 -1px #b9c9d2}
+tr.group th,tr.group td{font-weight:650;background:#e2eaef;height:25px}tr.group .label{color:#184550}
+th.scalar{color:#506370;font-weight:400}th code{font:12px ui-monospace,Consolas,monospace}.context{font-weight:400;color:#506370}
+.badge{border-radius:3px;display:inline-block;min-width:25px;padding:2px 2px;line-height:1;font-size:11px;font-weight:650;white-space:nowrap}
+.in-cell{font-size:10px;min-width:24px}
+.scalar-dp{background:#d8e6fb;color:#174485}.scalar-wb{background:#e7e0f6;color:#513779}.scalar-ret{background:#e4edcb;color:#3d5325}
+.raw-load{background:#dce9ef;color:#174c65}.br{background:#f1e6cd;color:#694c22}
+.dp{background:#d8e6fb;color:#174485}.wait{background:#ffdfc1;color:#7f3606}.map{background:#dfebff;color:#144479}.load{background:#d1eeeb;color:#125854}
+.rs{background:#e7e1fa;color:#4d347d}.pe{background:#d4ecda;color:#1b5131}.copy{background:#f1def6;color:#70337d}.done{background:#dae3e9;color:#264553}.check{background:#def1ce;color:#386021}.ret{background:#ffebad;color:#664807}
+.focused{outline:2px solid #174752;outline-offset:-2px}button:focus-visible,select:focus-visible{outline:2px solid #195276;outline-offset:1px}
+.detail{margin:10px 0 5px;padding:9px 12px;background:white;border:1px solid var(--line);border-radius:7px;min-height:67px}
+.detail ul{margin:3px 0;padding-left:20px;max-height:105px;overflow:auto}.status{color:var(--muted);font-variant-numeric:tabular-nums}
+footer{font-size:12px;margin-top:13px}footer p{margin-top:4px}.guide{max-width:1100px}
+@media(max-width:600px){main{padding:12px 8px}:root{--label:183px;--cycle:30px}th code{font-size:11px}h1{font-size:21px}}
+</style>
+</head>
+<body>
+<main>
+<h1>ZVT 4-tile reuse 跨 K 指令时空图</h1>
+<p class="subtitle" id="schedule-note"></p>
+<p class="guide">所有波形都以 <code>k=20</code> 的 <code>mt0</code> 原件首拍为第 0 拍。蓝色列是每轮 <code>mt0</code> 首拍。原调度中的橙色列标出下半 A 的回传参考拍。</p>
+<div class="controls" role="group" aria-label="选择时空图">
+<button type="button" data-tab="31" aria-pressed="true">31 项 · 原调度</button>
+<button type="button" data-tab="32" aria-pressed="false">32 项 · 原调度</button>
+<button type="button" data-tab="reordered31" aria-pressed="false">31 项 · mt4 提前</button>
+<button type="button" data-tab="reordered" aria-pressed="false">32 项 · mt4 提前</button>
+<button type="button" data-tab="prefetch31" aria-pressed="false">31 项 · 下一 K 预取</button>
+<button type="button" data-tab="prefetch" aria-pressed="false">32 项 · 下一 K 预取</button>
+</div>
+<div class="controls">
+<label id="ft-control" hidden>容错
+<select id="ft-mode"><option value="ft_on">FT-on</option><option value="ft_off">FT-off</option></select>
+</label>
+
+<label>队列高亮
+<select id="queue-highlight">
+  <option value="retirement">RetirementBuffer</option>
+  <option value="rvv">RVV ROB</option>
+  <option value="none">无高亮</option>
+</select></label>
+<label class="control-label">时间窗口
+<select id="window">
+<option value="k20">k=20 → 24</option>
+<option value="k24">k=24 → 28</option>
+<option value="k16">前一轮 · k=16 → 20</option>
+<option value="all">连续窗口 · k=12 后段到 k=28 收尾</option>
+</select></label>
+<label><input type="checkbox" id="all-rows"> 显示窗口内各轮的完整汇编</label>
+<button type="button" id="jump">定位下半 A 的 v24</button>
+</div>
+<p id="summary" class="status"></p>
+<div class="legend" id="legend" aria-label="事件图例"></div>
+<div class="detail" id="detail" aria-live="polite"></div>
+<div class="viewport" id="viewport" tabindex="0" aria-label="逐周期时空图，可横向和纵向滚动">
+<table id="chart" aria-label="列为周期，行为程序顺序的汇编指令"></table>
+</div>
+<footer>
+<p>队列高亮可选 RetirementBuffer、RVV ROB 或关闭。数字是所选队列从头起的位置，队头为 0。RVV ROB 按 uop 计数，标量 ADDI 和本实验的矩阵 MAC 不进入 RVV ROB。单击格子看完整信号和同拍的退休空位、ZVT RS 项数。单击列头看该拍窗口内所有指令事件。空格代表这一拍没有在图中标注的事件。</p>
+<p>退休项分配覆盖所有标量 Dispatch lane。<code>addi</code> 额外标出分发、写回和退休。分发及退休由补采信号确定，<code>addi</code> 的写回拍按 ALU 的一级寄存器从分发拍推得。原调度的 LSU「分发」来自 lane 0。新增调度使用所有标量 Dispatch lane，并标注 LSU → RVV 的回包。向量 load 的 mapping 与回数覆盖全部 16 条。时钟下降沿采样，握手由下一上升沿采纳。</p>
+<p>原调度数据来自 <code>back/copy-overhead/tmp/tile-reuse-credits</code> 和 <code>back/copy-overhead/tmp/tile-reuse-nspace-trace</code>。新增调度数据来自 <code>back/copy-overhead/tmp/tile-reuse-reorder-pages</code>。</p>
+</footer>
+</main>
+<script>
+const data=__DATA__;
+const names={
+  'raw-load':['回包','LSU → RVV 握手'],br:['分支','BNE 发向 BRU'],
+  'scalar-dp':['分发','标量 Dispatch'],'scalar-wb':['写回','ADDI 写回'],'scalar-ret':['退休','ADDI 顺序出队'],
+  held:['0…31','RetirementBuffer 位置（队头为 0）'],'rvv-rob':['0…15','RVV ROB 位置（队头为 0）'],dp:['分发','标量发出 load（lane 0）'],wait:['等额','V24 等退休空位'],map:['映射','LSU mapping 入队'],
+  load:['回数','LSU 回数被 backend 接收'],rs:['入0–3','MAC uop 入 RS'],
+  pe:['原0–3','原件 PE 输入'],copy:['复0–3','复制件 PE 输入'],done:['交接','整条 MAC 输入交接'],
+  check:['校验','FT 比对通过'],ret:['完成','VME 完成回传']
+};
+const ranges={k20:[-23,58],k24:[26,110],k16:[-69,13],all:[-80,142]};
+const schedules={
+  31:['31 项 · 原调度','FT-on'],
+  32:['32 项 · 原调度','FT-on'],
+  reordered31:['31 项 · mt4 提前','上 A → 左 B → mt0 → 右 B → mt4 → 下 A → mt8 → mt12'],
+  reordered:['32 项 · mt4 提前','上 A → 左 B → mt0 → 右 B → mt4 → 下 A → mt8 → mt12'],
+  prefetch31:['31 项 · 下一 K 预取','mt4 → 下 A → 预取下一轮上 A → mt8 → 预取下一轮左 B → mt12'],
+  prefetch:['32 项 · 下一 K 预取','mt4 → 下 A → 预取下一轮上 A → mt8 → 预取下一轮左 B → mt12']
+};
+const ftControl=document.querySelector('#ft-control');
+const ftMode=document.querySelector('#ft-mode');
+const note=document.querySelector('#schedule-note');
+const summary=document.querySelector('#summary');
+const queueHighlight=document.querySelector('#queue-highlight');
+const highlightByTab={};
+const queueKinds={retirement:'held',rvv:'rvv-rob'};
+const chart=document.querySelector('#chart');
+const detail=document.querySelector('#detail');
+const viewport=document.querySelector('#viewport');
+const rangeInput=document.querySelector('#window');
+const showAll=document.querySelector('#all-rows');
+let tab='31';
+let kind;
+let active;
+function useSchedule(){
+  const added=tab in data && tab!=='baseline';
+  const dataset=added ? data[tab] : data.baseline;
+  active=dataset.cases[added ? ftMode.value : tab];
+  kind=new Map(dataset.instructions.map(([pc,asm,type])=>[pc,{asm,type}]));
+  ftControl.hidden=!added;
+  note.textContent='32×32×32 INT8 GEMM · '+schedules[tab].join(' · ');
+  const periods=active.starts.slice(1).map((start,i)=>start-active.starts[i]);
+  const total=active.total ?? (tab==='31' ? 1334 : 1327);
+  summary.textContent='算子 '+total+' 拍 · 各轮 mt0 首拍间隔 '+periods.join(' / ')+' 拍';
+}
+function instructionRows(k){
+  return active.rows?.[k] ?? [...kind.keys()];
+}
+function node(tag,text,cls){
+  const element=document.createElement(tag);
+  if(text!==undefined) element.textContent=text;
+  if(cls) element.className=cls;
+  return element;
+}
+for(const [key,[text,meaning]] of Object.entries(names)){
+  const item=node('span',undefined,'key');
+  item.append(node('span',text,'badge '+key),node('span',meaning));
+  document.querySelector('#legend').append(item);
+}
+function show(t,events,inst,button){
+  chart.querySelector('.focused')?.classList.remove('focused');
+  button?.classList.add('focused');
+  const state=active.cycles[t];
+  detail.replaceChildren(node('strong',schedules[tab][0]+(ftControl.hidden ? ' · FT-on' : ftMode.selectedOptions[0].textContent)+' · t='+t+(inst ? ' · k='+inst[0]+' · '+kind.get(inst[1]).asm : '')));
+  if(state){
+    const [available,physical,rs,offset,release,ready]=state;
+    const absolute=active.zero+1250*t;
+    detail.append(node('div','nSpace='+available+' · 物理空位='+physical+' · RVV ROB='+active.rvvRob[t]+'/16 · ZVT RS='+rs+' 项 · issue offset='+offset+' · rel='+release+' · rs_ready_zvt2dp='+ready.toString(2).padStart(3,'0')+' · FSDB '+absolute+' ps','status'));
+  }
+  if(events.length){
+    const list=node('ul');
+    for(const [k,pc, , ,label,message] of events){
+      const prefix=inst ? '' : 'k='+k+' '+kind.get(pc).asm+' · ';
+      list.append(node('li',prefix+message));
+    }
+    detail.append(list);
+  }else detail.append(node('div','本拍没有窗口内的已标注指令事件。','status'));
+}
+function render(){
+  useSchedule();
+  queueHighlight.value=highlightByTab[tab] ?? "retirement";
+  const [from,to]=ranges[rangeInput.value];
+  const times=Array.from({length:to-from+1},(_,index)=>from+index);
+  const anchors=new Set(active.starts);
+  const gaps=new Set(ftControl.hidden ? [active.starts[5]+13,active.starts[6]+13] : []);
+  const activeEvents=active.events.filter(event=>event[2]>=from&&event[2]<=to);
+  const byCycle=new Map();
+  const byInstruction=new Map();
+  const windowRows=new Set(activeEvents.map(([k,pc])=>k+':'+pc));
+  const queueKind=queueKinds[queueHighlight.value];
+  for(const event of activeEvents){
+    const type=event[3];
+    if((type==='held'||type==='rvv-rob') && type!==queueKind) continue;
+    const [k,pc,t]=event;
+    const id=k+':'+pc;
+    if(!byCycle.has(t)) byCycle.set(t,[]);
+    byCycle.get(t).push(event);
+    if(!byInstruction.has(id)) byInstruction.set(id,new Map());
+    const row=byInstruction.get(id);
+    if(!row.has(t)) row.set(t,[]);
+    row.get(t).push(event);
+  }
+  function timeClass(t){
+    return (t%8===0 ? 'divider ' : '')+(anchors.has(t) ? 'anchor' : gaps.has(t) ? 'gap' : '');
+  }
+  const head=node('thead');
+  const tickRow=node('tr');
+  tickRow.append(node('th','顺序汇编指令 / 周期','label'));
+  for(const t of times){
+    const th=node('th',undefined,timeClass(t));
+    th.dataset.cycle=t;
+    th.scope='col';
+    const btn=node('button',t,'tick');
+    btn.type='button';
+    btn.title='查看第 '+t+' 拍的所有事件';
+    btn.addEventListener('click',()=>show(t,byCycle.get(t)||[],null,btn));
+    th.append(btn);
+    tickRow.append(th);
+  }
+  head.append(tickRow);
+  const stateRow=node('tr');
+  stateRow.append(node('th','nSpace / ZVT RS 项数','label context'));
+  for(const t of times){
+    const state=active.cycles[t];
+    stateRow.append(node('th',state ? state[0]+'/'+state[2] : '—',timeClass(t)));
+  }
+  head.append(stateRow);
+  const body=node('tbody');
+  const groupNames=[...new Set(activeEvents.map(event=>event[0]))].sort((a,b)=>a-b);
+  for(const k of groupNames){
+    const separator=node('tr',undefined,'group');
+    separator.append(node('th','k='+k+' · '+(k/4+1)+'/8','label'));
+    const stripe=node('td'); stripe.colSpan=times.length;
+    separator.append(stripe);
+    body.append(separator);
+    for(const pc of instructionRows(k)){
+      const {asm,type}=kind.get(pc);
+      const row=byInstruction.get(k+':'+pc);
+      if(!windowRows.has(k+':'+pc)&&!showAll.checked) continue;
+      const tr=node('tr');
+      tr.dataset.instruction=k+':'+pc;
+      const left=node('th',undefined,'label '+type);
+      left.scope='row';
+      left.append(node('code',asm));
+      tr.append(left);
+      for(const t of times){
+        const td=node('td',undefined,timeClass(t));
+        const events=row?.get(t);
+        if(events){
+          if(events.some(event=>event[3]==='held')) td.classList.add('held-cell');
+          if(events.some(event=>event[3]==='rvv-rob')) td.classList.add('rvv-rob-cell');
+          const btn=node('button',undefined,'cell');
+          btn.type='button';
+          btn.title='k='+k+' · t='+t+' · '+asm+' · '+events.map(event=>event[3]===queueKind ? (queueKind==='held' ? 'RetirementBuffer 位置 ' : 'RVV ROB 位置 ')+event[4] : event[4]).join(' / ');
+          btn.setAttribute('aria-label',btn.title);
+          btn.addEventListener('click',()=>show(t,events,[k,pc],btn));
+          const queueEntries=events.filter(event=>event[3]===queueKind);
+          const ordered=[...queueEntries,...events.filter(event=>event[3]!==queueKind)];
+          for(const event of ordered) btn.append(node('span',event[4],'badge in-cell '+event[3]));
+          td.append(btn);
+        }
+        tr.append(td);
+      }
+      body.append(tr);
+    }
+  }
+  const foot=node('tfoot');
+  const creditRow=node('tr');
+  const creditLabel=node('th','nSpace','label');
+  creditLabel.scope='row';
+  creditLabel.title='标量 Dispatch 每拍可见的退休空位';
+  creditRow.append(creditLabel);
+  for(const t of times){
+    const available=active.cycles[t]?.[0];
+    const creditCell=node('td',available ?? '—',timeClass(t)+(available===0 ? ' empty-credit' : ''));
+    creditCell.title='t='+t+' · nSpace='+available;
+    creditRow.append(creditCell);
+  }
+  foot.append(creditRow);
+  const robRow=node('tr');
+  const robLabel=node('th','RVV ROB 占用 / 16','label');
+  robLabel.scope='row';
+  robLabel.title='RVV ROB 内有效 uop 数，容量 16 项';
+  robRow.append(robLabel);
+  for(const t of times){
+    const occupied=active.rvvRob[t];
+    const cell=node('td',occupied ?? '—',timeClass(t));
+    const pointers=active.rvvRobPointers[t];
+    cell.title='t='+t+' · RVV ROB '+occupied+'/16'+(pointers ? ' · rptr='+pointers[0]+' · wptr='+pointers[1] : '');
+    robRow.append(cell);
+  }
+  foot.append(robRow);
+  chart.replaceChildren(head,body,foot);
+  const key=rangeInput.value==='k16' ? active.starts[4]+13 : rangeInput.value==='k24' ? active.starts[6]+13 : 13;
+  show(key,byCycle.get(key)||[]);
+}
+function renderAtScroll(){
+  const x=viewport.scrollLeft;
+  const y=viewport.scrollTop;
+  render();
+  viewport.scrollLeft=x;
+  viewport.scrollTop=y;
+}
+const tabs=document.querySelectorAll('button[data-tab]');
+tabs.forEach(button=>button.addEventListener('click',()=>{
+  if(tab===button.dataset.tab) return;
+  tab=button.dataset.tab;
+  tabs.forEach(candidate=>candidate.setAttribute('aria-pressed',String(candidate.dataset.tab===tab)));
+  renderAtScroll();
+}));
+ftMode.addEventListener('change',renderAtScroll);
+queueHighlight.addEventListener('change',()=>{
+  highlightByTab[tab]=queueHighlight.value;
+  renderAtScroll();
+});
+rangeInput.addEventListener('change',()=>{render();viewport.scrollTo(0,0);});
+showAll.addEventListener('change',render);
+document.querySelector('#jump').addEventListener('click',()=>{
+  const k=rangeInput.value==='k16' ? 16 : rangeInput.value==='k24' ? 24 : 20;
+  const start=active.starts[k/4];
+  const first=instructionRows(k).find(pc=>kind.get(pc).asm.startsWith('vle8.v v24,'));
+  const row=chart.querySelector('[data-instruction="'+k+':'+first+'"]');
+  const tick=chart.querySelector('[data-cycle="'+(start-4)+'"]');
+  if(row&&tick){
+    const bounds=viewport.getBoundingClientRect();
+    const label=chart.querySelector('th.label').getBoundingClientRect();
+    viewport.scrollTo(
+      viewport.scrollLeft+tick.getBoundingClientRect().left-label.right,
+      viewport.scrollTop+row.getBoundingClientRect().top-bounds.top-chart.tHead.offsetHeight-40
+    );
+    const point=[...row.querySelectorAll('button')].find(button=>button.title.includes('回数'));
+    point?.click();
+  }
+});
+render();
+</script>
+</body>
+</html>

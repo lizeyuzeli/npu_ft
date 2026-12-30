@@ -6,6 +6,7 @@
 |---|---|
 | [实验负载与实测结果](vme-measurements.md) | 自写 GEMM 的数据布局和指令顺序、官方 INT8 用例、周期数、MAC 间隔和 tile 写回统计 |
 | [逐拍波形摘录](vme-waveforms-and-flow.md) | 首条 MAC 的 block 输入、C 读写、VME 完成时序和采样口径 |
+| [FT 性能与 GEMM 调度](ft-scheduling/README.md) | 32×32×32 INT8 GEMM 的 FT 开销、跨 K 背压、退休容量扫描与交互时空图 |
 
 ## 实验版本与配置
 
